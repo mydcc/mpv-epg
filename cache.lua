@@ -31,38 +31,50 @@ function M.load_index(index_filename)
      return cache_index
 end
 
--- Check have cache file for url-tvg link from current M3U playlist
-function M.check(config, utils, url, msg_text, notify)
+-- Inspect cache validity without side effects.
+-- Returns filename and state: 'missing' | 'invalid' | 'fresh' | 'stale'.
+function M.status(config, utils, url)
       if not url then
-         return false
+         return nil, 'missing'
       end
       local filename = M.url_to_cache_path(config, utils, url)
       local filehndl = io.open(filename)
       if not filehndl then
-          return false
+         return filename, 'missing'
       end
-
       local head = filehndl:read(#config.cache_file_head)
       filehndl:close()
-
       if head ~= config.cache_file_head then
-          return false
+         return filename, 'invalid'
       end
-
-      -- If enabled check cache age
       if config.auto_cache_refresh then
-          local info = utils.file_info(filename)
-          if info and info.mtime then
-              local now = os.time()
-              local age = now - info.mtime
-              local max_age = config.cache_refresh_days * 24 * 60 * 60
-              if age > max_age then
-                  notify(msg_text.expired_cache .. ' ' .. url)
-                  return false -- force download
-              end
-          end
+         local info = utils.file_info(filename)
+         if info and info.mtime then
+            local age = os.time() - info.mtime
+            local max_age = config.cache_refresh_days * 24 * 60 * 60
+            if age > max_age then
+               return filename, 'stale'
+            end
+         end
       end
+      return filename, 'fresh'
+end
 
+function M.is_usable(config, utils, url)
+      local _, state = M.status(config, utils, url)
+      return state == 'fresh' or state == 'stale'
+end
+
+-- Check have cache file for url-tvg link from current M3U playlist
+function M.check(config, utils, url, msg_text, notify)
+      local _, state = M.status(config, utils, url)
+      if state == 'missing' or state == 'invalid' then
+         return false
+      end
+      if state == 'stale' then
+         notify(msg_text.expired_cache .. ' ' .. url)
+         return false -- force download
+      end
       notify(msg_text.found_cache .. ' ' .. url .. ' ' .. msg_text.skip_download)
       return true
 end
@@ -143,6 +155,42 @@ function M.save(config, cache_table, output_file, source_url)
       file_cache_index:close()
 
       return true, index
+end
+
+local function replace_file(src, dst)
+     local ok = os.rename(src, dst)
+     if not ok then
+        -- Windows os.rename does not replace existing files.
+        os.remove(dst)
+        ok = os.rename(src, dst)
+     end
+     return ok
+end
+
+-- Write cache and index to temp files, then replace the live files.
+-- Keeps the previous cache intact if validation or saving fails.
+function M.save_atomic(config, cache_table, output_file, source_url)
+     if not output_file then
+        return false
+     end
+     local tmp_file = output_file .. '.tmp'
+     local tmp_index = tmp_file .. '_index'
+     local saved, index = M.save(config, cache_table, tmp_file, source_url)
+     if not saved then
+        os.remove(tmp_file)
+        os.remove(tmp_index)
+        return false
+     end
+     if not replace_file(tmp_file, output_file) then
+        os.remove(tmp_file)
+        os.remove(tmp_index)
+        return false
+     end
+     if not replace_file(tmp_index, output_file .. '_index') then
+        os.remove(tmp_index)
+        return false
+     end
+     return true, index
 end
 
 -- Generate index file from EPG cache file for first start in new default

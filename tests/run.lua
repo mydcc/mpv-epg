@@ -12,6 +12,8 @@ local tests = {
    'test_osd',
    'test_theme',
    'test_logos',
+   'test_updater',
+   'test_epg_manager',
    'test_main',
 }
 

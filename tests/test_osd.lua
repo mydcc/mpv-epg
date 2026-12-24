@@ -1,10 +1,10 @@
 local h = require 'tests.helper'
 local t0 = h.checks
 local osd = require 'osd'
-local config_mod = require 'config'
+local settings = require 'settings'
 
 local config = {}
-for k, v in pairs(config_mod.defaults) do config[k] = v end
+for k, v in pairs(settings.defaults) do config[k] = v end
 
 local draw_calls = 0
 local function new_ass()

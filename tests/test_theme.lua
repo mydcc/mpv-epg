@@ -157,7 +157,7 @@ h.eq(theme.source_signature(config), 'fallback', 'fallback signature constant')
 
 -- Applying palette, explicit overrides and change detection
 local cfg = {}
-for k, v in pairs(require('config').defaults) do cfg[k] = v end
+for k, v in pairs(require('settings').defaults) do cfg[k] = v end
 cfg.theme = 'auto'
 cfg.theme_accent = ''
 cfg.theme_env = 'MPV_EPG_TEST_ACCENT'
@@ -185,7 +185,7 @@ h.eq(cfg.clock_color, theme.derive_palette({200, 100, 50}).clock_color, 'other k
 -- Watcher invokes callback only on actual palette change
 fake_env['MPV_EPG_TEST_ACCENT'] = '#102030'
 local watch_cfg = {}
-for k, v in pairs(require('config').defaults) do watch_cfg[k] = v end
+for k, v in pairs(require('settings').defaults) do watch_cfg[k] = v end
 watch_cfg.theme = 'auto'
 watch_cfg.theme_accent = ''
 watch_cfg.theme_env = 'MPV_EPG_TEST_ACCENT'

@@ -140,5 +140,49 @@ h.eq(cache.save(config, nil, cache_file, 'x'), false, 'save without cache table 
 h.eq(cache.save(config, cache_table, nil, 'x'), false, 'save without output path fails')
 h.eq(cache.save(config, cache_table, cache_file, nil), false, 'save without source url fails')
 
+-- Cache status inspection and atomic save
+config.auto_cache_refresh = true
+local _, st_missing = cache.status(config, utils, 'http://example.com/none.xml')
+h.eq(st_missing, 'missing', 'status reports missing cache')
+local invalid_url = 'http://example.com/invalid.xml'
+local invalid_file = cache.url_to_cache_path(config, utils, invalid_url)
+local inv = io.open(invalid_file, 'w')
+inv:write('NOT-A-CACHE-HEADER\n')
+inv:close()
+local _, st_invalid = cache.status(config, utils, invalid_url)
+h.eq(st_invalid, 'invalid', 'status reports invalid cache header')
+
+local atomic_url = 'http://example.com/atomic.xml'
+local atomic_file = cache.url_to_cache_path(config, utils, atomic_url)
+local saved_atomic, atomic_index = cache.save_atomic(config, cache_table, atomic_file, atomic_url)
+h.eq(saved_atomic, true, 'save_atomic succeeds')
+h.ok(atomic_index ~= nil and atomic_index['ch1'] ~= nil, 'save_atomic returns index')
+h.ok(io.open(atomic_file, 'rb') ~= nil, 'save_atomic wrote cache file')
+h.ok(io.open(atomic_file .. '_index', 'rb') ~= nil, 'save_atomic wrote index file')
+h.eq(io.open(atomic_file .. '.tmp', 'rb'), nil, 'save_atomic leaves no cache temp file')
+h.eq(io.open(atomic_file .. '.tmp_index', 'rb'), nil, 'save_atomic leaves no index temp file')
+local atomic_loaded = cache.load_index(atomic_file .. '_index')
+h.eq(atomic_loaded['ch1'].from, atomic_index['ch1'].from, 'atomic index readable')
+local _, st_fresh = cache.status(config, utils, atomic_url)
+h.eq(st_fresh, 'fresh', 'status reports fresh cache')
+utils.file_info = function(p) return {mtime = os.time() - 3 * 24 * 60 * 60} end
+local _, st_stale = cache.status(config, utils, atomic_url)
+h.eq(st_stale, 'stale', 'status reports stale cache with old mtime')
+h.eq(cache.is_usable(config, utils, atomic_url), true, 'stale cache is still usable')
+config.auto_cache_refresh = false
+local _, st_not_expiring = cache.status(config, utils, atomic_url)
+h.eq(st_not_expiring, 'fresh', 'auto_cache_refresh=false treats old cache as fresh')
+utils.file_info = old_utils
+config.auto_cache_refresh = true
+local old_content_f = io.open(atomic_file, 'rb')
+local old_content = old_content_f:read('*a')
+old_content_f:close()
+h.eq(cache.save_atomic(config, cache_table, atomic_file, nil), false,
+     'save_atomic fails without source url')
+local after_f = io.open(atomic_file, 'rb')
+local after_content = after_f:read('*a')
+after_f:close()
+h.eq(after_content, old_content, 'failed save_atomic leaves old cache untouched')
+
 os.execute('rm -rf ' .. tmp)
 h.report('test_cache', t0)

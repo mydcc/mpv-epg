@@ -105,6 +105,7 @@ local timers = {}
 local timeouts = {}
 local osd_ass_calls = {}
 local logs = {}
+local osd_messages = {}
 
 local function new_ass()
    local a = {text = ''}
@@ -178,6 +179,9 @@ local mp_stub = {
       if cmd[1] == 'expand-path' then return cmd[2] end
       return cmd[1]
    end,
+   osd_message = function(text, duration)
+      osd_messages[#osd_messages + 1] = {text = text, duration = duration}
+   end,
 }
 local msg_stub = {
    info = function(...) logs[#logs + 1] = table.concat({...}, ' ') end,
@@ -196,7 +200,7 @@ local kdeglobals_file = tmp_root .. '/kdeglobals'
 local kf0 = io.open(kdeglobals_file, 'w')
 kf0:write('[General]\nAccentColor=255,0,0\n')
 kf0:close()
-package.loaded['conf'] = {
+package.loaded['config'] = {
    theme = 'auto',
    theme_kdeglobals = kdeglobals_file,
    theme_env = '',
@@ -221,7 +225,11 @@ h.ok(ok, 'main.lua loads with stubbed mpv API: ' .. tostring(err))
 h.ok(keybindings['h'] ~= nil, 'key h bound')
 h.ok(keybindings['y'] ~= nil, 'key y bound')
 h.ok(keybindings['n'] ~= nil, 'key n bound')
-h.ok(keybindings['u'] ~= nil, 'key u bound')
+h.ok(keybindings['k'] ~= nil, 'key k bound')
+h.ok(keybindings['c'] ~= nil, 'key c bound')
+h.ok(keybindings['F1'] ~= nil, 'key F1 bound')
+h.ok(keybindings['F5'] ~= nil, 'key F5 bound')
+h.ok(keybindings['F6'] ~= nil, 'key F6 bound')
 h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 3, 'three file-loaded handlers')
 h.ok(hooks['on_load'] ~= nil, 'logo on_load hook registered')
 h.ok(observers['playlist-pos'] ~= nil, 'logo playlist-pos observer registered')
@@ -303,12 +311,122 @@ keybindings['n']()
 h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'n reveals upcoming shows from compact')
 h.eq(timeouts[#timeouts].killed, true, 'n keeps the schedule visible by killing auto-close')
 
--- Toggle y shows and hides the full schedule
-keybindings['y']()
-h.contains(overlay.data, 'Test Channel 2 Description', 'y shows full schedule')
+-- Scrolling forward removes the spacer then the current programme; p goes back
+keybindings['n']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'first n scroll keeps current show')
+keybindings['n']()
+h.not_contains(overlay.data, 'Test Channel 2 Current Show', 'second n scroll hides current show')
+h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'second n scroll shows upcoming show')
+keybindings['k']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'p scrolls back to current show')
+keybindings['k']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'second p scroll reaches top')
+
+-- Toggle y: visible full schedule hides, hidden state shows again
 local removed_before = overlay.removed
 keybindings['y']()
-h.eq(overlay.removed, removed_before + 1, 'second y hides overlay')
+h.eq(overlay.removed, removed_before + 1, 'y hides visible full schedule')
+keybindings['y']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'y shows full schedule when hidden')
+keybindings['y']()
+h.eq(overlay.removed, removed_before + 2, 'y hides full schedule again')
+
+-- Regression: esc resets visibility so the next y shows instead of hiding
+keybindings['y']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'y shows after previous hide')
+keybindings['esc']()
+h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'esc clears OSD')
+keybindings['y']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'y after esc shows full schedule again')
+keybindings['y']()
+h.eq(overlay.removed, removed_before + 4, 'y hides again before compact test')
+
+-- Compact overlay on demand via i, auto-close, then y still shows full schedule
+keybindings['c']()
+h.contains(overlay.data, '\\an7\\pos(24,24)', 'i shows compact overlay')
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'compact key shows current programme')
+h.not_contains(overlay.data, 'Test Channel 2 Description', 'compact key omits description')
+local auto_close = timeouts[#timeouts]
+h.ok(auto_close ~= nil, 'compact key schedules auto-close')
+local removed_now = overlay.removed
+auto_close.callback()
+h.eq(overlay.removed, removed_now + 1, 'auto-close hides compact overlay')
+keybindings['y']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'y after auto-close shows full schedule')
+keybindings['y']()
+
+-- Help key shows configured keys via mpv OSD
+keybindings['F1']()
+h.ok(#osd_messages == 1, 'help key sends one OSD message')
+h.contains(osd_messages[1].text, 'mpv-epg:', 'help text has prefix')
+h.contains(osd_messages[1].text, 'guide', 'help text lists guide key')
+h.contains(osd_messages[1].text, 'now', 'help text lists now key')
+h.contains(osd_messages[1].text, 'update', 'help text lists update key')
+
+-- Background refresh for a new playlist without EPG cache:
+-- file-loaded must not run sync curl; async callback parses and shows EPG.
+local epg2_url = 'http://example.com/epg2.xml'
+local playlist2_file = tmp_root .. '/playlist2.m3u'
+local p2 = io.open(playlist2_file, 'w')
+p2:write(table.concat({
+   '#EXTM3U url-tvg="' .. epg2_url .. '"',
+   '#EXTINF:-1 tvg-id="ch9",Channel Nine',
+   'http://stream.example/ch9',
+}, '\n'))
+p2:close()
+local function utc_stamp(ts)
+   return os.date('!%Y%m%d%H%M%S', ts)
+end
+local xml2 = string.format([[
+<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="ch9"><display-name>Channel Nine</display-name></channel>
+  <programme start="%s +0000" stop="%s +0000" channel="ch9">
+    <title>Channel Nine Current Show</title><desc>Nine description</desc>
+  </programme>
+</tv>
+]], utc_stamp(now - 1800), utc_stamp(now + 1800))
+local async_before = #async_calls
+state.playlist_path = playlist2_file
+state.media_title = 'Channel Nine'
+state.stream_url = 'http://stream.example/ch9'
+state.path = 'http://stream.example/ch9'
+state.playlist_pos = 0
+state.playlist_count = 1
+state.playlist = {
+   {filename = 'http://stream.example/ch9', title = 'Channel Nine', current = true},
+}
+fire('start-file')
+fire('file-loaded')
+h.ok(#async_calls > async_before, 'missing EPG cache starts async download')
+local download_call
+for i = async_before + 1, #async_calls do
+   local args = async_calls[i].args
+   if args and args[#args] == epg2_url then
+      download_call = async_calls[i]
+   end
+end
+h.ok(download_call ~= nil, 'async curl call uses EPG url')
+local curl_sync = 0
+for _, args in ipairs(subprocess_calls) do
+   if args[1] == '/usr/bin/curl' then curl_sync = curl_sync + 1 end
+end
+h.eq(curl_sync, 0, 'file-loaded performs no synchronous curl download')
+local tmp_download
+for i, a in ipairs(download_call.args) do
+   if a == '-o' then tmp_download = download_call.args[i + 1] end
+end
+h.ok(tmp_download ~= nil, 'async curl writes temp file')
+local tf = io.open(tmp_download, 'w')
+tf:write(xml2)
+tf:close()
+download_call.cb(true, {status = 0})
+h.not_contains(tostring(overlay.data), 'Test Channel 2', 'old channel overlay replaced')
+h.contains(overlay.data, 'Channel Nine Current Show', 'async EPG update shows current programme')
+local epg2_cache = cache.url_to_cache_path(cache_config, utils_stub, epg2_url)
+h.ok(io.open(epg2_cache, 'rb') ~= nil, 'async update wrote EPG cache atomically')
+h.ok(io.open(epg2_cache .. '_index', 'rb') ~= nil, 'async update wrote EPG index')
+h.eq(io.open(tmp_download, 'rb'), nil, 'download temp file removed')
 
 -- No unexpected Lua errors were logged
 local errors = 0

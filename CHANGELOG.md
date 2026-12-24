@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Non-blocking EPG loading and stale-while-revalidate refresh: playlist metadata is read once per playlist (no re-read/re-download on channel switch); cached EPG is shown immediately; missing or stale caches are downloaded, unpacked and parsed asynchronously in the background; cache and index are replaced atomically only after a successful update. `auto_cache_refresh` now defaults to `true`.
+- Manual `F5` reloads M3U metadata and forces a background update while keeping the old guide visible; remote M3U playlists are fetched asynchronously.
+- Hotkeys: `h` guide, `y` toggle guide, `c` compact now-playing, `n`/`k` scroll forward/back (open the guide from compact mode), `F5` refresh EPG, `F6` preload caches, `F1` key help, `esc` close. This avoids mpv's built-in `i`, `p`, `u` and `g` bindings; scrolling keeps the original list so back-scrolling works.
+- Fixed `y` toggle state drifting after `esc`, channel switch or auto-close; the toggle now follows actual overlay visibility.
+- Merged configuration into a single `config.lua` (removed `conf.lua`): grouped sections, concise Lua 5.1 style, Schema A hotkeys and commented color overrides. Built-in defaults, messages and config loading now live in `settings.lua`.
+- Added `epg_manager.lua`, `updater.lua` and `settings.lua`; expanded tests (cache status/atomic save, updater, manager, hotkeys, async refresh, single config loader).
+
 ## v0.2.0 - 2026-12-24
 
 - New compact "now playing" overlay on channel switch / new stream start (`auto_show_mode = 4`): shows only the current programme in a configurable corner instead of the full-screen guide.

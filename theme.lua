@@ -339,7 +339,7 @@ function M.resolve(config)
    return M.fallback_palette, 'fallback'
 end
 
--- Apply resolved palette to config; explicit conf.lua colors in overrides win.
+-- Apply resolved palette to config; explicit config.lua colors in overrides win.
 -- Returns changed (boolean) and source name.
 function M.apply(config, overrides)
    local palette, source = M.resolve(config)

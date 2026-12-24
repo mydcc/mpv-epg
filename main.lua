@@ -34,7 +34,7 @@ if home_dir then
    add_script_path(home_dir .. '/.config/mpv/scripts/mpv-epg')
 end
 
-local config_mod = require 'config'
+local settings   = require 'settings'
 local theme      = require 'theme'
 local util       = require 'util'
 local net        = require 'net'
@@ -44,12 +44,14 @@ local cache      = require 'cache'
 local program    = require 'program'
 local osd        = require 'osd'
 local logos      = require 'logos'
+local updater    = require 'updater'
+local epg_manager = require 'epg_manager'
 local SLAXML     = require 'vendor.slaxml'
 
 -- XDG portal accent-color lookup (used before KDE file fallback)
 theme.set_portal_runner(theme.subprocess_portal_runner(utils))
 
-local config, msg_text = config_mod.load(mp_msg)
+local config, msg_text = settings.load(mp_msg)
 local log = {
    info = function(...) mp_msg.info(...) end,
    error = function(...) mp_msg.error(...) end,
@@ -67,50 +69,25 @@ local function notify(msg)
    ui:message(msg)
 end
 
+local function log_notify(msg)
+   mp_msg.info('mpv-epg: ', msg or '???')
+end
+
 local timer
 -------------------------------------------------------------------------------
 -- Application state
 -------------------------------------------------------------------------------
-local curr_playlist = nil -- current path for check, this is IPTV m3u or not
-local curr_playlist_time_shift = 0
 local curr_program_list  = nil
 local curr_program_start = 0
 local curr_program_stop  = 0
 local program_is_visible = false
 local curr_show_mode = 2
 local curr_show_type = 'auto'
--------------------------------------------------------------------------------
--- Lookup tables built from the current M3U playlist
--------------------------------------------------------------------------------
-local list_epg_ids = {} -- list_epg_ids[normalized_tv_media_title] = tvg-id
-local ihas_epg_ids = false
-local list_url_ids = {} -- list_url_ids[stream_url] = normalized_tv_media_title
-local ihas_url_ids = false
-local list_epg_url = {} -- list_epg_url[index+1] = url_to_epg_xml_archive
-local ihas_epg_url = false
-local list_url_stream = {} -- lookup by stream URL / last path slice
-local ihas_url_stream = false
--------------------------------------------------------------------------------
--- Prepared EPG cache data
--------------------------------------------------------------------------------
-local list_epg_cache = {}
-local list_epg_cache_aliace = {}
-local list_epg_cache_index = {}
-
-local function clear_epg_state()
-   list_epg_ids = {}
-   ihas_epg_ids = false
-   list_url_ids = {}
-   ihas_url_ids = false
-   list_epg_url = {}
-   ihas_epg_url = false
-   list_url_stream = {}
-   ihas_url_stream = false
-   list_epg_cache = {}
-   list_epg_cache_aliace = {}
-   list_epg_cache_index = {}
-   collectgarbage('collect')
-end
+local overlay_suppressed = false
+local curr_program_original = nil
+local curr_program_offset = 0
+local epg
+local load_all_epg_cache
 -------------------------------------------------------------------------------
 -- Force create directory for cache
 -- If Failed exit from script
@@ -157,7 +134,7 @@ end
 -------------------------------------------------------------------------------
 -- Channel logo service (tvg-logo -> cover-art-files for mpv-mpris/KDE Connect)
 -------------------------------------------------------------------------------
-local logo_service = logos.attach({
+logos.attach({
    mp = mp,
    utils = utils,
    config = config,
@@ -166,145 +143,6 @@ local logo_service = logos.attach({
    home_linux_dir = home_linux_dir,
    home_windows_dir = home_windows_dir,
 })
--------------------------------------------------------------------------------
--- Playlist loading helpers
--------------------------------------------------------------------------------
-local function new_file_is_m3u()
-   local path = curr_playlist
-   if not path then
-      return false
-   end
-   local data
-   if path:sub(1, 4) == 'http' then
-      data = net.download_to_data(config, utils, path, 0, 1024)
-   else
-      data = net.load_file_to_data(path, 0, 1024)
-   end
-   if not data then
-      return false
-   end
-   return net.is_m3u_data(data, config.ignore_noepg_m3u)
-end
-
-local function get_m3u_data()
-   if not new_file_is_m3u() then
-      return nil
-   end
-   local playlist = curr_playlist
-   if playlist and playlist:sub(1, 4) == 'http' then
-      return net.download_to_data(config, utils, playlist)
-   end
-   return net.load_file_to_data(playlist)
-end
-
-local function get_epg_ids_from_m3u()
-   local m3u_data = get_m3u_data()
-   if not m3u_data then
-      return
-   end
-   local parsed = m3u.parse_epg_ids(m3u_data, msg_text, notify)
-   list_epg_ids = parsed.epg_ids
-   ihas_epg_ids = parsed.has_epg_ids
-   list_url_ids = parsed.url_ids
-   ihas_url_ids = parsed.has_url_ids
-   list_url_stream = parsed.url_stream
-   ihas_url_stream = parsed.has_url_stream
-   return parsed.found
-end
-
-local function get_epg_url_from_m3u()
-   local m3u_data = get_m3u_data()
-   if not m3u_data then
-      return
-   end
-   local parsed = m3u.parse_epg_url(m3u_data, msg_text, notify)
-   for _, url in ipairs(parsed.urls) do
-      list_epg_url[#list_epg_url + 1] = url
-   end
-   ihas_epg_url = parsed.has_url
-   curr_playlist_time_shift = parsed.time_shift
-   return ihas_epg_url
-end
--------------------------------------------------------------------------------
--- Get EPG data from url-tvg M3U links and prepare cache/index
--------------------------------------------------------------------------------
-local function get_epg_data(force_download)
-    if ihas_epg_url then
-       for _, url in pairs(list_epg_url) do
-           local filename  = cache.url_to_cache_path(config, utils, url)
-           local fileshort = filename:match('.+/(.-)$')
-           if not cache.check(config, utils, url, msg_text, notify) or force_download then
-              notify(msg_text.download_tv_program .. ' ' .. url)
-              local data
-              if url:find('%.gz$') or url:find('%.zip$') then
-                 net.download_to_file(config, utils, url, filename)
-                 notify(msg_text.unpack_tv_program)
-                 data = net.extract_file_to_data(config, utils, mp_msg, filename)
-              else
-                 data = net.download_to_data(config, utils, url)
-              end
-              --
-              if data then
-                 notify(msg_text.parse_tv_program)
-                 local cache_data, cache_aliace =
-                     xmltv.parse(data, SLAXML, msg_text.no_desctiption, log)
-
-                 data = nil -- luacheck: ignore
-                 collectgarbage('collect')
-
-                 if not cache_data then
-                    notify(msg_text.failed_parse_tv_program .. ' ' .. fileshort)
-                    return
-                 end
-
-                 notify(msg_text.save_tv_to_cache)
-                 local saved, index = cache.save(config, cache_data, filename, url)
-                 if saved then
-                    list_epg_cache_index[filename] = index
-                 end
-
-                 if config.all_cache_in_memory then
-                    list_epg_cache[filename] = cache_data
-                    list_epg_cache_aliace[filename] = cache_aliace
-                 else
-                    cache_data = nil -- luacheck: ignore
-                    cache_aliace = nil -- luacheck: ignore
-                    collectgarbage('collect')
-                 end
-              else
-                 notify(msg_text.failed_get_data_from .. ' ' .. url)
-              end
-           elseif not list_epg_cache[filename] then
-             -- load all cache in memory
-             if config.all_cache_in_memory then
-                notify(msg_text.load_tv_cache .. ' ' .. fileshort)
-                local loaded, loaded_aliace = cache.load(filename, nil, nil, log)
-                if loaded then
-                   list_epg_cache[filename] = loaded
-                   list_epg_cache_aliace[filename] = loaded_aliace
-                else
-                   notify(msg_text.failed_get_data_from .. ' ' .. fileshort)
-                end
-             else -- load cache index file instead cache file
-                 notify(msg_text.load_tv_cache_index .. ' ' .. fileshort .. '_index')
-                 local index = cache.load_index(filename .. '_index')
-                 if index then
-                    list_epg_cache_index[filename] = index
-                 else
-                    notify(msg_text.failed_get_data_from .. ' ' .. fileshort .. '_index')
-                    notify(msg_text.generate_cache_index .. ' ' .. fileshort .. '_index')
-                    local generated, gen_index = cache.generate_index(filename)
-                    if generated then
-                       list_epg_cache_index[filename] = gen_index
-                    end
-                 end
-             end
-           else
-                notify(msg_text.cache_allready_loaded)
-           end
-       end
-    end
-end
 -------------------------------------------------------------------------------
 -- Overlay helpers
 -------------------------------------------------------------------------------
@@ -327,44 +165,27 @@ end
 -- mode: 1 = manual detail, 2 = full detail, 3 = light, 4 = compact now playing
 -- show_type: 'auto' or 'manual'
 local function show_epg(mode, show_type)
-  if not new_file_is_m3u() then
+  if not epg:ready() or not epg:is_m3u() then
      return
   end
-  if not ihas_epg_url and config.ignore_noepg_m3u then
+  if not epg.has_epg_url and config.ignore_noepg_m3u then
      return
   end
   if timer then
      timer:kill()
      timer = nil
   end
+  overlay_suppressed = false
   local data = nil
-  local search_variants = {}
-
-  -- tv id     | try find from tvg-id channel name
-  search_variants[#search_variants + 1] =
-  list_epg_ids[util.normalize(mp.get_property('media-title'))]
-
-  -- tv media  | try find raw media title if no have tvg-id
-  search_variants[#search_variants + 1] =
-  util.normalize(mp.get_property('media-title'))
-
-  -- tv title  | try find from media title stream url, if no have tvg-id
-  search_variants[#search_variants + 1] =
-  list_url_ids[mp.get_property('stream-open-filename')]
-
-  -- tv stream | try find from stream url slice, if no have other info
-  search_variants[#search_variants + 1] =
-  list_url_stream[mp.get_property('stream-open-filename')]
-
-  -- tv stream | try find from stream url slice, if no have other info
-  search_variants[#search_variants + 1] =
-  list_url_stream[util.normalize(mp.get_property('media-title'))]
+  local search_variants = epg:search_variants(
+     mp.get_property('media-title'),
+     mp.get_property('stream-open-filename'))
 
   local w, h = mp.get_osd_size()
   local prog_ctx = {
      config = config,
      msgs = msg_text,
-     tvg_shift = curr_playlist_time_shift,
+     tvg_shift = epg:time_shift(),
      viewport = {w = w, h = h},
   }
 
@@ -372,7 +193,7 @@ local function show_epg(mode, show_type)
   if not config.all_cache_in_memory then
      for _, channelID in ipairs(search_variants) do
         if channelID then
-           for filename, index_cache in pairs(list_epg_cache_index) do
+           for filename, index_cache in pairs(epg.caches_index) do
                if index_cache[channelID] then
                   local entry = index_cache[channelID]
                   local from = entry.from
@@ -408,8 +229,8 @@ local function show_epg(mode, show_type)
   -- use full file preloaded EPG cache
   if config.all_cache_in_memory then
      for _, channelID in ipairs(search_variants) do
-        if channelID and list_epg_cache then
-           for _, tvdata in pairs(list_epg_cache) do
+        if channelID and epg.caches then
+           for _, tvdata in pairs(epg.caches) do
                local result, cstart, cstop =
                    program.get_tv_programm(tvdata, channelID, mode, prog_ctx)
                if result then
@@ -422,8 +243,8 @@ local function show_epg(mode, show_type)
         if data then
            break
         end
-        if channelID and list_epg_cache_aliace then
-           for _, tvdata in pairs(list_epg_cache_aliace) do
+        if channelID and epg.caches_alias then
+           for _, tvdata in pairs(epg.caches_alias) do
                local result, cstart, cstop =
                    program.get_tv_programm(tvdata, channelID, mode, prog_ctx)
                if result then
@@ -457,6 +278,8 @@ local function show_epg(mode, show_type)
                            msg_text.no_have_tv_program)
      ui.ass.text = ''
      curr_program_list = nil
+     curr_program_original = nil
+     curr_program_offset = 0
      program_is_visible = false
      curr_program_start = 0
      curr_program_stop  = 0
@@ -477,6 +300,11 @@ local function show_epg(mode, show_type)
      curr_show_mode = mode
      curr_show_type = show_type
      curr_program_list = data
+     curr_program_original = {}
+     for i, v in ipairs(data) do
+        curr_program_original[i] = v
+     end
+     curr_program_offset = 0
      program_is_visible = true
   end
   local w2, h2 = mp.get_osd_size()
@@ -485,6 +313,7 @@ local function show_epg(mode, show_type)
   ov:update()
   if config.auto_close_program then
      timer = mp.add_timeout(config.auto_close_duration, function()
+         timer = nil
          ov:remove()
          program_is_visible = false
          mp.set_osd_ass(0, 0, '')
@@ -492,72 +321,149 @@ local function show_epg(mode, show_type)
   end
 end
 -------------------------------------------------------------------------------
--- Scroll TV programs down (in compact mode open the full schedule first)
+-- EPG refresh, playlist metadata and cache preparation
 -------------------------------------------------------------------------------
+local function refresh_after_epg_update()
+   if program_is_visible then
+      local had_timer = timer
+      show_epg(curr_show_mode, curr_show_type)
+      if not had_timer and timer then
+         timer:kill()
+         timer = nil
+      end
+   elseif curr_program_list == nil and config.auto_show_program
+          and not overlay_suppressed then
+      show_epg(config.auto_show_mode, 'auto')
+   end
+end
+
+epg = epg_manager.new({
+   mp = mp,
+   utils = utils,
+   config = config,
+   msg_text = msg_text,
+   net = net,
+   m3u = m3u,
+   cache = cache,
+   xmltv = xmltv,
+   updater = updater,
+   SLAXML = SLAXML,
+   mp_msg = mp_msg,
+   log = log,
+   on_epg_changed = refresh_after_epg_update,
+   on_preload_all = function()
+      if load_all_epg_cache then
+         load_all_epg_cache()
+      end
+   end,
+})
+-------------------------------------------------------------------------------
+-- Scroll TV programs (compact mode opens the full schedule first)
+-------------------------------------------------------------------------------
+local function render_scrolled()
+   local src = curr_program_original or curr_program_list or {}
+   curr_program_offset = math.max(0, math.min(curr_program_offset,
+                                             math.max(0, #src - 1)))
+   local list = {}
+   for i = curr_program_offset + 1, #src do
+      list[#list + 1] = src[i]
+   end
+   curr_program_list = list
+   ov.data = program.program_concat(list, config)
+   progressBar()
+   local w, h = mp.get_osd_size()
+   mp.set_osd_ass(w, h, ui.ass.text)
+   ov:update()
+   program_is_visible = true
+end
+
+local function scroll_programm(delta)
+   if curr_show_mode == 4 then
+      show_epg(2, 'manual')
+      if timer then
+         timer:kill()
+         timer = nil
+      end
+      return
+   end
+   if not curr_program_list then
+      return
+   end
+   if not curr_program_original then
+      curr_program_original = {}
+      for i, v in ipairs(curr_program_list) do
+         curr_program_original[i] = v
+      end
+      curr_program_offset = 0
+   end
+   if #curr_program_list == 0 then
+      show_epg(2, 'manual')
+      if timer then
+         timer:kill()
+         timer = nil
+      end
+      return
+   end
+   if timer then
+      timer:kill()
+      timer = nil
+   end
+   curr_program_offset = curr_program_offset + delta
+   render_scrolled()
+end
+
 local function next_programms()
-    if curr_show_mode == 4 then
-       show_epg(2, 'manual')
-       if timer then
-          timer:kill()
-          timer = nil
-       end
-       return
-    end
-    if not curr_program_list then
-       return
-    end
-    if #curr_program_list == 0 then
-       -- force full detail
-       local full_detail = 2
-       show_epg(full_detail, 'manual')
-    end
-    if timer then
-       timer:kill()
-       timer = nil
-    end
-    table.remove(curr_program_list, 1)
-    ov.data = program.program_concat(curr_program_list, config)
-    progressBar()
-    local w, h = mp.get_osd_size()
-    mp.set_osd_ass(w, h, ui.ass.text)
-    ov:update()
-    program_is_visible = true
+   scroll_programm(1)
+end
+
+local function prev_programms()
+   scroll_programm(-1)
 end
 -------------------------------------------------------------------------------
--- Force update EPG data for current M3U
+-- Force update EPG data for current M3U (background, old cache stays active)
 -------------------------------------------------------------------------------
 local function update_current_epg()
-   local force_update = true
-   if new_file_is_m3u() then
-       clear_epg_state()
-       if get_epg_ids_from_m3u() then
-          if get_epg_url_from_m3u() then
-             get_epg_data(force_update)
-          else
-             notify(msg_text.no_have_url_to_update_epg)
-             return
-          end
-       end
-    end
-    show_epg(config.manual_show_mode, 'manual')
+   local playlist = mp.get_property('playlist-path')
+   if not playlist then
+      return
+   end
+   local function after_reload()
+      if epg.has_epg_url then
+         epg:setup_epg_for_playlist(true)
+         if program_is_visible then
+            show_epg(curr_show_mode, curr_show_type)
+         else
+            show_epg(config.manual_show_mode, 'manual')
+         end
+      else
+         notify(msg_text.no_have_url_to_update_epg)
+      end
+   end
+   local sync = epg:ensure_playlist(playlist, true, after_reload)
+   if sync then
+      after_reload()
+   end
 end
 -------------------------------------------------------------------------------
 -- For find channels use all EPG data from all cached sources
 -------------------------------------------------------------------------------
-local function load_all_epg_cache()
+load_all_epg_cache = function()
+    if not epg:data() and epg:path() and epg:path():sub(1, 4) ~= 'http' then
+       epg:set_data(net.load_file_to_data(epg:path()))
+    end
     local filelist = utils.readdir(config.epg_tmp_dir, 'files')
     if filelist and #filelist > 0 then
        for _, file in pairs(filelist) do
            local fullpath = utils.join_path(config.epg_tmp_dir, file)
            -- force load all EPG cache into RAM
            if config.all_cache_in_memory and not fullpath:find('_index$') then
-              if not list_epg_cache[fullpath] then
+              if not epg.caches[fullpath] then
                  notify(msg_text.load_tv_cache .. ' ' .. file)
                  local loaded = cache.load(fullpath, nil, nil, log)
                  if loaded then
                     config.ignore_noepg_m3u = false
-                    get_epg_ids_from_m3u()
-                    list_epg_cache[fullpath] = loaded
+                    epg:rebuild_ids()
+                    epg.caches[fullpath] = loaded
                  else
                     notify(msg_text.skip .. ' ' .. file)
                  end
@@ -567,14 +473,14 @@ local function load_all_epg_cache()
            end
            -- force load only index of EPG cache into RAM
            if not config.all_cache_in_memory and fullpath:find('_index$') then
-              if not list_epg_cache_index[fullpath] then
+              if not epg.caches_index[fullpath] then
                  notify(msg_text.load_tv_cache_index .. ' ' .. file)
                  local index = cache.load_index(fullpath)
                  if index then
                     config.ignore_noepg_m3u = false
-                    get_epg_ids_from_m3u()
+                    epg:rebuild_ids()
                     local cache_file_path = fullpath:gsub('_index$', '')
-                    list_epg_cache_index[cache_file_path] = index
+                    epg.caches_index[cache_file_path] = index
                  else
                     notify(msg_text.skip .. ' ' .. file)
                  end
@@ -596,61 +502,59 @@ local function load_epg()
     if not playlist then
        return
     end
-    if playlist == curr_playlist then
+    if epg:path() == playlist then
        return
     end
-    curr_playlist = playlist
-    if new_file_is_m3u() then
-       clear_epg_state()
-       if get_epg_ids_from_m3u() then
-          if get_epg_url_from_m3u() then
-             get_epg_data()
-          elseif not config.ignore_noepg_m3u then
-              load_all_epg_cache()
-          end
-       end
-    end
-
-    -- With auto_show_program the separate file-loaded handler shows the EPG.
-    if not config.auto_show_program then
+    local sync = epg:ensure_playlist(playlist, false, function()
+       epg:setup_epg_for_playlist(false)
        show_epg(config.auto_show_mode, 'auto')
+    end)
+    if sync then
+       epg:setup_epg_for_playlist(false)
+       -- With auto_show_program the separate file-loaded handler shows the EPG.
+       if not config.auto_show_program then
+          show_epg(config.auto_show_mode, 'auto')
+       end
     end
 end
 -------------------------------------------------------------------------------
 -- Set key bindings
 -------------------------------------------------------------------------------
+local function hide_overlay(suppress)
+   if timer then
+      timer:kill()
+      timer = nil
+   end
+   ui:clear()
+   program_is_visible = false
+   curr_program_list = {}
+   curr_program_original = nil
+   curr_program_offset = 0
+   if suppress then
+      overlay_suppressed = true
+   end
+end
+
 if config.key_close_program then
    mp.add_key_binding(config.key_close_program, function()
-       if timer then
-          timer:kill()
-          timer = nil
-       end
-       ui:clear()
-       program_is_visible = false
-       curr_program_list  = {}
+       hide_overlay(true)
    end)
 end
 ---
-local toggle_state = true
 if config.key_show_toggle then
    mp.add_key_binding(config.key_show_toggle, function()
-       if toggle_state then
+       local full_visible = program_is_visible and curr_show_type == 'manual'
+           and curr_show_mode == config.manual_show_mode
+       if full_visible then
+          hide_overlay(true)
+       else
           -- force ignore timer for toggle key
           show_epg(config.manual_show_mode, 'manual')
           if timer then
              timer:kill()
              timer = nil
           end
-       else
-           if timer then
-              timer:kill()
-              timer = nil
-           end
-           ui:clear()
-           program_is_visible = false
-           curr_program_list  = {}
        end
-       toggle_state = not toggle_state
    end)
 end
 ---
@@ -660,8 +564,18 @@ if config.key_show_program then
    end)
 end
 ---
-if config.key_close_program then
+if config.key_show_now then
+   mp.add_key_binding(config.key_show_now, function()
+       show_epg(4, 'manual')
+   end)
+end
+---
+if config.key_scroll_program then
    mp.add_key_binding(config.key_scroll_program, next_programms)
+end
+---
+if config.key_scroll_back_program then
+   mp.add_key_binding(config.key_scroll_back_program, prev_programms)
 end
 ---
 if config.key_preload_epg then
@@ -670,6 +584,18 @@ end
 ---
 if config.key_update_epg then
    mp.add_key_binding(config.key_update_epg, update_current_epg)
+end
+---
+if config.key_help then
+   mp.add_key_binding(config.key_help, function()
+       mp.osd_message(string.format(
+          'mpv-epg: %s guide | %s toggle | %s now | %s/%s scroll | %s update | %s preload | %s close | %s help',
+          config.key_show_program or '-', config.key_show_toggle or '-',
+          config.key_show_now or '-', config.key_scroll_program or '-',
+          config.key_scroll_back_program or '-', config.key_update_epg or '-',
+          config.key_preload_epg or '-', config.key_close_program or '-',
+          config.key_help or '-'), 5)
+   end)
 end
 -------------------------------------------------------------------------------
 -- Check all loaded files if is IPTV M3U playlist, load him and handle
@@ -687,13 +613,8 @@ end
 -- If selected every source or playlist source hide all visual
 -------------------------------------------------------------------------------
 mp.register_event('start-file', function()
-    if timer then
-       timer:kill()
-       timer = nil
-    end
-    program_is_visible = false
-    curr_program_list  = {}
-    ui:clear()
+    hide_overlay(false)
+    overlay_suppressed = false
 end)
 -------------------------------------------------------------------------------
 -- If window size changed resize progress bar and clock, every 1 sec check it
@@ -748,6 +669,12 @@ mp.add_periodic_timer(config.update_progress_duration, function()
             end, 1)
             if ch == 1 then -- only one replace can be
                curr_program_list[id] = title
+               if curr_program_original then
+                  local src_idx = curr_program_offset + id
+                  if curr_program_original[src_idx] then
+                     curr_program_original[src_idx] = title
+                  end
+               end
                if curr_show_mode == 1 then
                   local table_slice = {
                       table.unpack(curr_program_list, 1, detail_level) -- luacheck: ignore

@@ -14,14 +14,16 @@ full schedule including upcoming programmes is available on demand by key.
   current programme only, no full-screen background; position configurable
   (top/bottom, left/right).
 - Full schedule with descriptions for today and tomorrow: press `h`, `y` or
-  `n`.
+  `n`; the compact now-playing overlay is also available on demand with `c`,
+  and `F1` shows the active key bindings.
 - Dynamic accent colours derived from the system accent colour (XDG desktop
   portal or KDE `kdeglobals`), with live updates when the accent changes.
 - Channel logos (`tvg-logo`): downloaded asynchronously into a cache directory
   and published via `cover-art-files` so `mpv-mpris` / KDE Connect show the
   current channel's artwork.
 - Local EPG cache with an index file for large guides, slice loading per
-  channel and optional in-memory mode.
+  channel and optional in-memory mode; stale caches refresh asynchronously in
+  the background without blocking playback.
 - Time zone handling for XMLTV timestamps, playlist `tvg-shift` and manual
   shifts.
 
@@ -53,7 +55,7 @@ cd "$HOME/.config/mpv/scripts/mpv-epg" && git pull
 ```
 
 The script needs all Lua files in that directory (`main.lua` plus the modules,
-`conf.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone.
+`config.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone.
 
 ## Usage
 
@@ -70,12 +72,21 @@ mpv --hwdec https://example.com/iptv.m3u
 |-------|--------|
 | `h`   | Show the full schedule (auto-closes after `auto_close_duration`, default 5 s) |
 | `y`   | Toggle the full schedule on/off (stays visible until toggled or `esc`) |
-| `n`   | Scroll to upcoming programmes; from the compact overlay it opens the full schedule |
-| `u`   | Force an EPG update for the current playlist |
-| `g`   | Preload all EPG caches and look up the current channel in any of them |
+| `c`   | Show the compact now-playing overlay on demand |
+| `n`   | Scroll down through upcoming programmes; from the compact overlay it opens the full schedule |
+| `k`   | Scroll back up; from the compact overlay it opens the full schedule |
+| `F5`  | Reload M3U metadata and force a background EPG update for the current playlist |
+| `F6`  | Preload all EPG caches and look up the current channel in any of them |
+| `F1`  | Show the active key bindings as an mpv OSD message |
 | `esc` | Close the overlay |
 
-Keys are configurable in `conf.lua`.
+This default layout avoids mpv's built-in single-key bindings (`i` statistics,
+`p` pause, `u` subtitle override, `g` select-menu prefix). Keys are configurable
+in `config.lua`.
+
+The `y` toggle follows the actual overlay state: if the full schedule is visible
+it hides it, otherwise it opens it and keeps it open. Closing via `esc`, a
+channel switch or auto-close does not leave a stale toggle state behind.
 
 ## Playlist format
 
@@ -104,18 +115,34 @@ is read from the cache file (`all_cache_in_memory = false`). For small guides
 you can set `all_cache_in_memory = true` to load everything into RAM. If an old
 cache file has no index file, the index is generated automatically once.
 
-The cache is reused across starts. If programmes are missing, update it manually
-with `u`. Automatic expiry can be enabled in `conf.lua`:
+The M3U file is read once per playlist; switching channels reuses cached
+playlist metadata and does not re-read or re-download the playlist. The cache
+is reused across starts and shown immediately when present. If programmes are
+missing, update it manually with `F5`; `F5` reloads the M3U metadata and triggers
+a background refresh while the existing guide stays usable.
+
+Automatic stale-while-revalidate refresh is enabled by default in `config.lua`:
 
 ```lua
 auto_cache_refresh = true,
 cache_refresh_days = 2,
 ```
 
+Stale or missing caches are downloaded, unpacked and parsed asynchronously in
+the background (network and archive commands do not block playback). A
+successful update atomically replaces the cache and index files; a failed
+update leaves the previous cache untouched. If no cache exists yet, the first
+EPG overlay appears when the background update completes.
+
 ## Configuration
 
-Edit `conf.lua` in the script directory. All keys are optional; defaults live in
-`config.lua`. The file is Lua, so changes apply after restarting mpv.
+There is a single user configuration file: `config.lua` in the script directory.
+It is a plain Lua 5.1 table with grouped sections (hotkeys, overlay behavior,
+compact overlay, accent theme, channel logos, EPG cache/time, external tools,
+typography, and commented color overrides). Omitted keys fall back to the
+built-in defaults in `settings.lua`. Changes apply after restarting mpv.
+
+Set a hotkey to `false` in `config.lua` to disable its binding.
 
 ### Compact overlay
 
@@ -139,7 +166,7 @@ auto modes: `1` manual detail, `2` full detail, `3` light mode.
 
 Colours are resolved at runtime by `theme.lua`. Source priority:
 
-1. `theme_accent` in `conf.lua` — fixed accent as `'#RRGGBB'` or `'R,G,B'`
+1. `theme_accent` in `config.lua` — fixed accent as `'#RRGGBB'` or `'R,G,B'`
 2. `MPV_EPG_ACCENT` environment variable (name configurable via `theme_env`)
 3. XDG desktop portal `org.freedesktop.appearance accent-color` (used by
    OpenTubeX and other desktop apps; Linux, requires `gdbus`)
@@ -154,7 +181,7 @@ banner) are lightened to a readable luminance; the background gets a dark tint
 of the accent. Descriptions/info text stay light gray, upcoming titles white,
 and outlines black.
 
-Relevant keys in `conf.lua`:
+Relevant keys in `config.lua`:
 
 ```lua
 theme = 'auto',                  -- 'auto' or 'fallback'
@@ -173,7 +200,7 @@ seconds. A visible overlay is repainted with the new colours immediately; a
 hidden overlay uses them on its next appearance.
 
 To force neutral colours set `theme = 'fallback'`. Individual colours can still
-be overridden in `conf.lua`; uncomment the corresponding key (for example
+be overridden in `config.lua`; uncomment the corresponding key (for example
 `title_color = 'FFAA00'`). Explicit colour keys override the automatic palette.
 Values are ASS colours in BGR hex (`BBGGRR`), while `theme_accent` and the
 sources use RGB (`#RRGGBB`).
@@ -208,7 +235,7 @@ artwork to reach KDE/KDE Connect.
 
 Use a portable mpv build and place the `mpv-epg` directory in
 `portable-config\scripts\mpv-epg`. Install `curl` and `gzip` (or 7-Zip), then
-set the paths in `conf.lua`:
+set the paths in `config.lua`:
 
 ```lua
 curl_path = 'C:\\Program Files\\curl\\bin\\curl.exe',
@@ -223,7 +250,8 @@ environment variable.
 
 `main.lua` contains the mpv wiring (events, key bindings, timers) and uses:
 
-- `config.lua` — defaults, messages, config loading
+- `settings.lua` — built-in defaults, UI messages and config loading/merging
+- `config.lua` — the single user-editable configuration table
 - `theme.lua` — accent colour sources and palette derivation
 - `util.lua` — time and string helpers
 - `net.lua` — curl, archive extraction, playlist source helpers
@@ -233,6 +261,8 @@ environment variable.
 - `program.lua` — programme lookup and overlay text formatting
 - `osd.lua` — overlay, progress bar, clock and info messages
 - `logos.lua` — `tvg-logo` lookup, async download/cache and `cover-art-files`
+- `epg_manager.lua` — playlist metadata, lookup tables, cache state and refresh scheduling
+- `updater.lua` — async EPG download/extract/parse with atomic cache writes
 - `vendor/slaxml.lua` — vendored SLAXML parser
 
 Run the test suite with LuaJIT:
@@ -242,10 +272,10 @@ luajit tests/run.lua
 ```
 
 The suite covers config/message handling, time helpers, M3U/XMLTV parsing,
-cache roundtrips, programme formatting, OSD helpers, theme sources/watcher,
-channel logo lookup/download and the `main.lua` wiring with stubbed mpv APIs.
-CI runs the same command on every push and pull request
-(`.github/workflows/tests.yml`).
+cache roundtrips and atomic saves, programme formatting, OSD helpers, theme
+sources/watcher, channel logo lookup/download, background EPG updates and the
+`main.lua` wiring with stubbed mpv APIs. CI runs the same command on every push
+and pull request (`.github/workflows/tests.yml`).
 
 For A/V sync probing there is `tests/avsync_probe.lua`: it samples mpv's
 `avsync`, drop counters and position while switching playlist entries. Example:
