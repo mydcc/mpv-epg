@@ -18,11 +18,26 @@ local config =
    manual_show_details= 2,    -- number programs if manual_show_mode == 1
    -- auto show ---------------------------------------------------------------
    auto_show_program  = true, -- show tv program if tv channel opened, changed
-   auto_show_mode     = 2,    -- 1 == manual detail, 2 == full detail, 3 == light mode
+   auto_show_mode     = 4,    -- 1 == manual detail, 2 == full detail,
+                              -- 3 == light mode, 4 == compact now playing
    auto_show_details  = 2,    -- number programs if auto_show_mode == 1
    -- auto close --------------------------------------------------------------
    auto_close_program = true, -- autoclose tv program (scroll,toggle ignored it)
    auto_close_duration= 5,    -- sec to close tv program (scroll,toggle ignored it)
+   -- compact now playing (auto_show_mode == 4) -------------------------------
+   compact_position      = 'top_left', -- top_left, top_right, bottom_left, bottom_right
+   compact_margin        = 24,         -- distance in pixels from the screen corner
+   compact_title_size    = '30',       -- current program title font size
+   -- compact_title_color = 'FFFFFF',  -- fallback; accent text from theme.lua
+   compact_info_size     = '18',       -- time and percent font size
+   -- compact_info_color  = 'D8D8D8',  -- fallback; light gray from theme.lua
+   -- dynamic theme / colors ---------------------------------------------------
+   theme = 'auto',                  -- auto: KDE/portal/env accent, else fallback
+   theme_accent = '',               -- optional fixed accent '#RRGGBB' or 'R,G,B'
+   theme_env = 'MPV_EPG_ACCENT',    -- env var with accent '#RRGGBB' for auto mode
+   theme_kdeglobals = '',           -- optional path to kdeglobals, '' = auto
+   theme_refresh_interval = 2,      -- sec between accent change checks, 0 = off
+   theme_portal_interval = 15,      -- sec between XDG portal accent rechecks
    -- update progress ---------------------------------------------------------
    update_visual_progress = true,-- enable redraw clock, progress bar / percent
    update_progress_duration = 5, -- sec to update clock, progress bar / percent
@@ -41,40 +56,44 @@ local config =
    cache_refresh_days = 2,      -- set days before refresh
    ----------------------------------------------------------------------------
    -- visual/style, colors and font sizes (! use BGR colors, not RGB !)
+   -- Colors are generated automatically from the system accent color
+   -- (KDE/XDG portal/env) and fall back to VLC-like white/gray on black.
+   -- Uncomment a key below to override the automatic color.
    ----------------------------------------------------------------------------
    -- current tv program  --
    -------------------------
-   title_color       = '00FBFE', -- now playing title color
+   -- title_color       = 'FFFFFF', -- fallback: accent text
    title_size        = '50',     -- now playing title font size
-   description_color = '54E5B2', -- now playing description_color
+   -- description_color = 'D8D8D8', -- now playing description color
    description_size  = '25',     -- now playing description size
    progress_size     = '40',     -- percentual progress font size
    -------------------------
    -- upcoming tv program --
    -------------------------
-   upcoming_color       = 'FFFFFF',  -- upcoming title color
+   -- upcoming_color       = 'FFFFFF',  -- upcoming title color
    upcoming_time_size   = '25',      -- upcoming broadcast time font size
    upcoming_title_size  = '35',      -- upcoming broadcast title font size
-   upcoming_description_color = 'C9DBE0', -- this day description color
+   -- upcoming_description_color = 'BFBFBF', -- this day description color
    upcoming_description_size  = '17',     -- this day description size
    -------------------------
    -- tomorrow tv program --
    -------------------------
-   tomorrow_prefix_color = '3643FC', -- next day notice message color
+   -- tomorrow_prefix_color = 'FFFFFF', -- next day notice message color
    tomorrow_prefix_size  = '25',     -- next day notice message size
    -------------------------
    --  top bar and clock  --
    -------------------------
    clock = true,                  -- enable/disable clock on top right
-   clock_color = '00FBFE',        -- clock color on top right side
+   -- clock_color = 'FFFFFF',      -- clock color on top right side
    clock_bold  = true,            -- set false if clock outside screen
-   progress_bar_color = '00FBFE', -- progress bar line color
+   -- progress_bar_color = 'FFFFFF', -- progress bar line color
    -------------------------
    -- darkness background --
    -------------------------
    background = true,            -- enable/disable background filling
    background_opacity = '40',    -- allow 10,20,30,40,50,60,70,80,90 opacity
-   background_color   = '000000',-- change background color if you need it
+   -- background_color   = '000000',-- accent-tinted darkness background
+   -- border_color       = '000000',-- outline color for overlay text
    -------------------------
    --  background height  --
    -------------------------
@@ -83,8 +102,9 @@ local config =
    --------------------------
    --  message no tv info  --
    --------------------------
-   no_epg_color = '002DD1',   -- no EPG message color
+   -- no_epg_color = 'FFFFFF',   -- no EPG message color
    no_epg_size  = '25',       -- no EPG message font size
+   -- message_text_color = 'FFFFFF', -- info banner text color
    --------------------------
    --    visual brakets    --
    --------------------------
@@ -109,4 +129,3 @@ local config =
 -------------------------------------------------------------------------------
 return config -- do not delete this line
 -------------------------------------------------------------------------------
-

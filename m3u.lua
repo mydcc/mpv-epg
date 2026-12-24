@@ -1,0 +1,96 @@
+-------------------------------------------------------------------------------
+-- M3U playlist parsing for channel identifiers and EPG sources
+-------------------------------------------------------------------------------
+local util = require 'util'
+
+local M = {}
+
+-- Parse tvg-id, channel names and stream URL lookup tables from M3U data.
+-- In `show_epg` we can get media-title + stream_url and use lookup tables to
+-- find tvg-id, title or stream url slice (see comments in show_epg).
+function M.parse_epg_ids(m3u_data, msgs, notify)
+   local result = {
+      epg_ids = {},
+      has_epg_ids = false,
+      url_ids = {},
+      has_url_ids = false,
+      url_stream = {},
+      has_url_stream = false,
+      found = false,
+   }
+   if not m3u_data then
+      return result
+   end
+
+   local curr_name = nil
+   for line in m3u_data:gmatch('[^\n]+') do
+       if line:find('#EXTINF') then
+          local name = line:match('%,(.+)')
+          local id   = line:match('tvg%-id="(.-)"')
+          if name and id then
+             name = util.normalize(name)
+             notify(msgs.found_channel .. ' ' .. name)
+             result.epg_ids[name] = id
+             result.has_epg_ids = true
+             curr_name = name
+          elseif name then
+             curr_name = util.normalize(name)
+             result.epg_ids[curr_name] = curr_name
+          elseif id then
+             curr_name = id
+             result.epg_ids[id] = id
+             result.has_epg_ids = true
+          end
+       elseif line:find('://') and not line:find(' ') then
+          if curr_name then
+             notify(msgs.found_stream .. ' ' .. curr_name)
+             result.url_ids[line] = curr_name
+             result.has_url_ids = true
+             curr_name = nil
+          else
+             local stream_slice_path = line:match('[^/]+$')
+             if stream_slice_path then
+                result.url_stream[line] = stream_slice_path
+                result.url_stream[stream_slice_path] = line
+                result.has_url_stream = true
+             end
+          end
+       end
+   end
+   result.found = (result.has_epg_ids or result.has_url_ids or result.has_url_stream)
+   return result
+end
+
+-- Parse url-tvg links and tvg-shift time from M3U data
+function M.parse_epg_url(m3u_data, msgs, notify)
+   local result = {
+      urls = {},
+      has_url = false,
+      time_shift = 0,
+   }
+   if not m3u_data then
+      return result
+   end
+
+   for line in m3u_data:gmatch('[^\n]+') do
+       if line:find('url%-tvg') then
+          local epgline = line:match('url%-tvg="(.-)"')
+          if epgline then
+             for url in epgline:gmatch('[^, ]+') do
+                 notify(msgs.found_epg_source .. ' ' .. url)
+                 result.urls[#result.urls + 1] = url
+                 result.has_url = true
+             end
+          end
+          local tvg_shift = tonumber(line:match('tvg%-shift="(.-)"'))
+          if tvg_shift then
+             result.time_shift = tvg_shift
+          else
+             result.time_shift = 0
+          end
+       end
+   end
+   return result
+end
+
+return M

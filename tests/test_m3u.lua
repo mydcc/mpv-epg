@@ -1,0 +1,73 @@
+local h = require 'tests.helper'
+local t0 = h.checks
+local m3u = require 'm3u'
+local net = require 'net'
+
+local msgs = {
+   found_channel = 'Found TV channel',
+   found_stream = 'Found stream',
+   found_epg_source = 'Found TV program source',
+}
+
+local playlist = table.concat({
+   '#EXTM3U url-tvg="http://example.com/epg-a.xml.gz, http://example.com/epg-b.xml" tvg-shift="+2"',
+   '#EXTINF:-1 tvg-id="ch1" group-title="News",Channel One',
+   'http://iptv.example/ch1',
+   '#EXTINF:-1 group-title="News",Channel Two',
+   'http://iptv.example/ch2',
+   '#EXTINF:-1 tvg-id="ch3",Channel Three',
+   'http://iptv.example/ch3',
+   'http://plain.example/path/stream5.m3u8',
+   '#EXTINF:-1,Channel Four',
+   'http://iptv.example/ch4',
+}, '\n')
+
+local notifications = {}
+local notify = function(msg) notifications[#notifications + 1] = msg end
+
+local ids = m3u.parse_epg_ids(playlist, msgs, notify)
+h.ok(ids.found, 'playlist has EPG identifiers')
+h.eq(ids.epg_ids['Channel One'], 'ch1', 'tvg-id mapped from media title')
+h.eq(ids.epg_ids['Channel Two'], 'Channel Two', 'title-only channel maps to itself')
+h.eq(ids.epg_ids['Channel Three'], 'ch3', 'id with title mapped from media title')
+h.eq(ids.epg_ids['Channel Four'], 'Channel Four', 'late title-only channel mapped')
+local id_only = m3u.parse_epg_ids('#EXTM3U\n#EXTINF:-1 tvg-id="only-id"\nhttp://iptv.example/id-only', msgs, notify)
+h.eq(id_only.epg_ids['only-id'], 'only-id', 'id without title maps id to itself')
+h.eq(id_only.url_ids['http://iptv.example/id-only'], 'only-id', 'id-only stream maps to id')
+h.eq(ids.has_epg_ids, true, 'has_epg_ids set')
+h.eq(ids.has_url_ids, true, 'has_url_ids set')
+h.eq(ids.url_ids['http://iptv.example/ch1'], 'Channel One', 'stream url maps to title')
+h.eq(ids.url_ids['http://iptv.example/ch2'], 'Channel Two', 'title-only stream maps to title')
+h.eq(ids.url_ids['http://plain.example/path/stream5.m3u8'], nil, 'bare stream is not a title map')
+h.eq(ids.url_stream['http://plain.example/path/stream5.m3u8'], 'stream5.m3u8', 'bare stream mapped to slice')
+h.eq(ids.url_stream['stream5.m3u8'], 'http://plain.example/path/stream5.m3u8', 'slice mapped to bare stream')
+h.eq(ids.has_url_stream, true, 'has_url_stream set')
+h.ok(#notifications >= 4, 'notifications emitted while parsing')
+
+local empty_ids = m3u.parse_epg_ids(nil, msgs, notify)
+h.eq(empty_ids.found, false, 'nil data yields no identifiers')
+h.eq(empty_ids.has_epg_ids, false, 'nil data has_epg_ids false')
+
+local epg = m3u.parse_epg_url(playlist, msgs, notify)
+h.eq(epg.has_url, true, 'url-tvg found')
+h.eq(epg.time_shift, 2, 'tvg-shift parsed')
+h.eq(#epg.urls, 2, 'both EPG urls parsed')
+h.eq(epg.urls[1], 'http://example.com/epg-a.xml.gz', 'first EPG url')
+h.eq(epg.urls[2], 'http://example.com/epg-b.xml', 'second EPG url')
+
+local epg_no_url = m3u.parse_epg_url('#EXTM3U\n#EXTINF:-1,X\nhttp://x/y', msgs, notify)
+h.eq(epg_no_url.has_url, false, 'no url-tvg means has_url false')
+h.eq(epg_no_url.time_shift, 0, 'no url-tvg means zero shift')
+h.eq(#epg_no_url.urls, 0, 'no urls')
+
+local epg_no_shift = m3u.parse_epg_url('#EXTM3U url-tvg="http://x/e.xml"', msgs, notify)
+h.eq(epg_no_shift.time_shift, 0, 'missing tvg-shift is zero')
+
+local data = '#EXTM3U url-tvg="a"\n#EXTINF:-1 x\nu'
+h.eq(net.is_m3u_data(data, true), true, 'valid m3u with url-tvg accepted')
+h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', true), false, 'url-tvg required when ignore_noepg')
+h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', false), true, 'url-tvg optional when not ignoring')
+h.eq(net.is_m3u_data('<playlist/>', false), false, 'non-m3u rejected')
+h.eq(net.is_m3u_data(nil, false), false, 'nil data rejected')
+
+h.report('test_m3u', t0)
