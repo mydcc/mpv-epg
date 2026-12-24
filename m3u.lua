@@ -5,6 +5,38 @@ local util = require 'util'
 
 local M = {}
 
+-- Parse channel entries (URL, tvg-id/tvg-name, name, tvg-logo) from M3U data.
+-- Bare URL lines are kept as entries so playlist position stays aligned with mpv.
+function M.parse_channels(m3u_data)
+   local entries = {}
+   if not m3u_data then
+      return entries
+   end
+   local pending = nil
+   for raw in m3u_data:gmatch('[^\n]+') do
+      local line = raw:gsub('\r$', '')
+      if line:sub(1, 7) == '#EXTINF' then
+         pending = {
+            id = line:match('tvg%-id="([^"]*)"') or '',
+            tvg_name = line:match('tvg%-name="([^"]*)"') or '',
+            logo = line:match('tvg%-logo="([^"]*)"') or '',
+            name = line:match('.*,(.*)$') or '',
+         }
+      elseif line ~= '' and line:sub(1, 1) ~= '#' then
+         if pending then
+            pending.url = line
+            entries[#entries + 1] = pending
+            pending = nil
+         else
+            entries[#entries + 1] = {
+               id = '', tvg_name = '', logo = '', name = '', url = line,
+            }
+         end
+      end
+   end
+   return entries
+end
+
 -- Parse tvg-id, channel names and stream URL lookup tables from M3U data.
 -- In `show_epg` we can get media-title + stream_url and use lookup tables to
 -- find tvg-id, title or stream url slice (see comments in show_epg).

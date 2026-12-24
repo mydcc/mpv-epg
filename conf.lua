@@ -38,6 +38,9 @@ local config =
    theme_kdeglobals = '',           -- optional path to kdeglobals, '' = auto
    theme_refresh_interval = 2,      -- sec between accent change checks, 0 = off
    theme_portal_interval = 15,      -- sec between XDG portal accent rechecks
+   -- channel logos (mpv-mpris / KDE Connect artwork) ---------------------------
+   logo_enabled = true,             -- download tvg-logo and set cover-art-files
+   logo_cache_dir = '',             -- default: ~/.cache/mpv-logos (XDG_CACHE_HOME)
    -- update progress ---------------------------------------------------------
    update_visual_progress = true,-- enable redraw clock, progress bar / percent
    update_progress_duration = 5, -- sec to update clock, progress bar / percent

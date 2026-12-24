@@ -11,6 +11,7 @@ local tests = {
    'test_program',
    'test_osd',
    'test_theme',
+   'test_logos',
    'test_main',
 }
 

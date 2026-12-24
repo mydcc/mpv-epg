@@ -17,6 +17,8 @@ h.eq(config.manual_show_details, 2, 'manual details default')
 h.eq(config.theme, 'auto', 'default theme auto')
 h.eq(config.theme_refresh_interval, 2, 'default theme refresh interval')
 h.eq(config.theme_env, 'MPV_EPG_ACCENT', 'default accent env var')
+h.eq(config.logo_enabled, true, 'channel logos enabled by default')
+h.eq(config.logo_cache_dir, '', 'default logo cache dir empty (resolved automatically)')
 h.ok(type(config.title_color) == 'string' and #config.title_color == 6,
      'resolved title color is six hex digits')
 h.ok(type(msgs) == 'table' and msgs.tomorrow == 'Tomorrow', 'english messages available')

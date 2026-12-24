@@ -70,4 +70,24 @@ h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', false), true, 'url-tvg optional
 h.eq(net.is_m3u_data('<playlist/>', false), false, 'non-m3u rejected')
 h.eq(net.is_m3u_data(nil, false), false, 'nil data rejected')
 
+-- Channel entry parser for logos (also keeps bare URLs aligned)
+local channels = m3u.parse_channels(playlist)
+h.eq(#channels, 5, 'bare URL line counts as playlist entry')
+h.eq(channels[1].id, 'ch1', 'channel id parsed')
+h.eq(channels[1].name, 'Channel One', 'channel name parsed')
+h.eq(channels[1].url, 'http://iptv.example/ch1', 'channel URL parsed')
+h.eq(channels[1].logo, '', 'missing tvg-logo is empty')
+h.eq(channels[4].url, 'http://plain.example/path/stream5.m3u8', 'bare URL entry has URL')
+h.eq(channels[5].name, 'Channel Four', 'channel after bare URL parsed')
+h.eq(#m3u.parse_channels(nil), 0, 'nil M3U has no channels')
+local with_logo = m3u.parse_channels(table.concat({
+   '#EXTM3U',
+   '#EXTINF:-1 tvg-id="c1" tvg-name="One" tvg-logo="http://x/c1.png?a=1" group-title="G",Channel One',
+   'http://stream/1',
+}, '\n'))
+h.eq(#with_logo, 1, 'single channel parsed')
+h.eq(with_logo[1].tvg_name, 'One', 'tvg-name parsed')
+h.eq(with_logo[1].logo, 'http://x/c1.png?a=1', 'tvg-logo parsed')
+h.eq(with_logo[1].name, 'Channel One', 'name parsed with logo attributes')
+
 h.report('test_m3u', t0)

@@ -4,7 +4,15 @@ local t0 = h.checks
 local tmp_root = '/tmp/opencode/mpv-epg-main-test-' .. tostring(math.random(100000, 999999))
 local home = tmp_root .. '/home'
 local cache_dir = home .. '/.cache/mpv-epg'
-os.execute('mkdir -p ' .. cache_dir)
+local logo_cache_dir = tmp_root .. '/logos'
+os.execute('mkdir -p ' .. cache_dir .. ' ' .. logo_cache_dir)
+local ch1_logo = logo_cache_dir .. '/ch1.png'
+local ch2_logo = logo_cache_dir .. '/ch2.png'
+for _, path in ipairs({ch1_logo, ch2_logo}) do
+   local f = assert(io.open(path, 'w'))
+   f:write('PNG')
+   f:close()
+end
 
 -- Build an EPG cache for the test playlist under the temporary HOME
 local cache = require 'cache'
@@ -17,6 +25,9 @@ local cache_config = {
 local utils_stub = {}
 utils_stub.join_path = function(a, b) return a .. '/' .. b end
 utils_stub.file_info = function(path)
+   if path == cache_dir or path == logo_cache_dir then
+      return {mtime = os.time(), size = 0, is_dir = true}
+   end
    local f = io.open(path)
    if not f then return nil end
    local stat = f:seek('end')
@@ -60,9 +71,9 @@ local playlist_file = tmp_root .. '/playlist.m3u'
 local pf = io.open(playlist_file, 'w')
 pf:write(table.concat({
    '#EXTM3U url-tvg="' .. epg_url .. '"',
-   '#EXTINF:-1 tvg-id="ch1",Test Channel 1',
+   '#EXTINF:-1 tvg-id="ch1" tvg-name="Test One" tvg-logo="http://logos.example/ch1.png",Test Channel 1',
    'http://stream.example/ch1',
-   '#EXTINF:-1 tvg-id="ch2",Test Channel 2',
+   '#EXTINF:-1 tvg-id="ch2" tvg-name="Test Two" tvg-logo="http://logos.example/ch2.png",Test Channel 2',
    'http://stream.example/ch2',
 }, '\n'))
 pf:close()
@@ -72,7 +83,18 @@ local state = {
    playlist_path = playlist_file,
    media_title = 'Test Channel 1',
    stream_url = 'http://stream.example/ch1',
+   path = 'http://stream.example/ch1',
+   playlist_pos = 0,
+   playlist_count = 2,
+   playlist = {
+      {filename = 'http://stream.example/ch1', title = 'Test Channel 1', current = true},
+      {filename = 'http://stream.example/ch2', title = 'Test Channel 2'},
+   },
 }
+local props = {}
+local hooks = {}
+local observers = {}
+local async_calls = {}
 local overlay = {data = '', removed = 0, updated = 0}
 function overlay:remove() self.removed = self.removed + 1 end
 function overlay:update() self.updated = self.updated + 1 end
@@ -102,7 +124,29 @@ local mp_stub = {
       if name == 'playlist-path' then return state.playlist_path end
       if name == 'media-title' then return state.media_title end
       if name == 'stream-open-filename' then return state.stream_url end
-      return nil
+      if name == 'path' then return state.path end
+      if name == 'playlist-start' then return 0 end
+      if name == 'cover-art-files' then return props['cover-art-files'] or '' end
+      return props[name]
+   end,
+   get_property_native = function(name)
+      if name == 'playlist' then return state.playlist end
+      if name == 'playlist-pos' then return state.playlist_pos end
+      if name == 'playlist-count' then return state.playlist_count end
+      return props[name]
+   end,
+   set_property = function(name, value)
+      props[name] = value
+   end,
+   add_hook = function(name, priority, cb)
+      hooks[name] = cb
+   end,
+   observe_property = function(name, kind, cb)
+      observers[name] = cb
+   end,
+   command_native_async = function(opts, cb)
+      async_calls[#async_calls + 1] = {args = opts.args, cb = cb}
+      return true
    end,
    get_osd_size = function() return 1920, 1080 end,
    set_osd_ass = function(w, h, text)
@@ -130,7 +174,10 @@ local mp_stub = {
       timers[#timers + 1] = timer
       return timer
    end,
-   command_native = function(cmd) return cmd[1] end,
+   command_native = function(cmd)
+      if cmd[1] == 'expand-path' then return cmd[2] end
+      return cmd[1]
+   end,
 }
 local msg_stub = {
    info = function(...) logs[#logs + 1] = table.concat({...}, ' ') end,
@@ -155,6 +202,8 @@ package.loaded['conf'] = {
    theme_env = '',
    theme_refresh_interval = 2,
    theme_portal_interval = 0,
+   logo_enabled = true,
+   logo_cache_dir = logo_cache_dir,
 }
 
 local real_getenv = os.getenv
@@ -173,7 +222,9 @@ h.ok(keybindings['h'] ~= nil, 'key h bound')
 h.ok(keybindings['y'] ~= nil, 'key y bound')
 h.ok(keybindings['n'] ~= nil, 'key n bound')
 h.ok(keybindings['u'] ~= nil, 'key u bound')
-h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 2, 'two file-loaded handlers')
+h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 3, 'three file-loaded handlers')
+h.ok(hooks['on_load'] ~= nil, 'logo on_load hook registered')
+h.ok(observers['playlist-pos'] ~= nil, 'logo playlist-pos observer registered')
 
 local function fire(event)
    for _, cb in ipairs(handlers[event] or {}) do cb() end
@@ -202,6 +253,7 @@ h.contains(overlay.data, '1c&H' .. red_title .. '&', 'initial accent comes from 
 h.contains(overlay.data, '3c&H000000&', 'compact overlay uses configured border color')
 h.ok(#timeouts >= 1, 'auto-close timer scheduled for compact overlay')
 h.ok(overlay.updated >= 1, 'overlay update called')
+h.eq(props['cover-art-files'], ch1_logo, 'channel 1 logo published as cover art')
 
 -- Periodic progress refresh keeps compact markup and anchor intact
 local progress_timer
@@ -239,7 +291,12 @@ h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'esc clears OSD')
 -- Channel switch to channel 2, then n opens the full schedule
 state.media_title = 'Test Channel 2'
 state.stream_url = 'http://stream.example/ch2'
+state.path = 'http://stream.example/ch2'
+state.playlist_pos = 1
+state.playlist[1].current = false
+state.playlist[2].current = true
 fire('file-loaded')
+h.eq(props['cover-art-files'], ch2_logo, 'channel 2 logo published as cover art')
 h.contains(overlay.data, 'Test Channel 2 Current Show', 'channel 2 compact show')
 h.not_contains(overlay.data, 'Test Channel 2 Upcoming Show', 'channel 2 compact hides upcoming')
 keybindings['n']()

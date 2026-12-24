@@ -43,6 +43,7 @@ local xmltv      = require 'xmltv'
 local cache      = require 'cache'
 local program    = require 'program'
 local osd        = require 'osd'
+local logos      = require 'logos'
 local SLAXML     = require 'vendor.slaxml'
 
 -- XDG portal accent-color lookup (used before KDE file fallback)
@@ -153,6 +154,18 @@ elseif home_windows_dir then
       return
    end
 end
+-------------------------------------------------------------------------------
+-- Channel logo service (tvg-logo -> cover-art-files for mpv-mpris/KDE Connect)
+-------------------------------------------------------------------------------
+local logo_service = logos.attach({
+   mp = mp,
+   utils = utils,
+   config = config,
+   mp_msg = mp_msg,
+   net = net,
+   home_linux_dir = home_linux_dir,
+   home_windows_dir = home_windows_dir,
+})
 -------------------------------------------------------------------------------
 -- Playlist loading helpers
 -------------------------------------------------------------------------------
