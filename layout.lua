@@ -70,6 +70,7 @@ function M.metrics(config, w, h)
       day_gap = px(2),
       footer_gap = px(16),
       border_w = px(1),
+      compact_border_w = px(2),
       rule_h = px(1),
       bar_y = px(8),
       bar_h = px(6),

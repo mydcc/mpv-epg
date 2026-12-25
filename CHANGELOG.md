@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Internal: `main.lua` and `guide.lua` are split into one module per task; behaviour unchanged.
+- Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. Caches in the former format (former file name and line format) are converted once on first use — the rewritten header no longer contains the raw address — and stay usable offline; a former-name file without a recognizable cache header is left untouched.
+- Addresses from playlists are passed to `curl` as plain `http`/`https` addresses only (`file://` only for local playlists). Downloads are size-limited (EPG 512 MiB, playlists 64 MiB, logos 16 MiB), and an `https` address is never redirected down to plain `http`. Logs and messages redact credentials even in malformed address spellings (leading whitespace/tabs, protocol-relative or backslash forms).
+- Fixed malformed programmes breaking EPG updates: a programme without numeric start/stop times is skipped instead of crashing the cache save and wedging that source until restart. A queued forced re-run keeps the `curl` protocol policy of the queued request.
+- Message overlay and log lines are sanitized: text from playlists, EPG data and cache file names can no longer inject ASS markup, escape sequences or forged log lines into the OSD or terminal. Control characters are also cleaned from cache index entries.
+- Fixed loading with a bare script file name (`mpv --script=main.lua` from the script directory) and with Windows backslash paths; on Windows a cache directory that cannot be created is now reported instead of crashing the script.
+
+## 0.2.1 - 2026-12-25
+
+- Fixed programme times during summer time: everything was shown one hour early. Half-hour and quarter-hour time zones are no longer truncated (existing caches correct themselves at the next refresh or with `F5`).
+- EPG cache files are named after the host and a hash instead of the whole address, so long addresses work and credentials no longer appear in file names; existing caches are renamed on first use. Logs, messages and the cache header show only scheme and host.
+- Channel logos: a remote playlist is fetched in the background and no longer delays the start of playback.
+
+## 0.2.0 - 2026-12-25
+
+- Restored `LICENSE.md` (MIT) with the notices of earlier authors and SLAXML.
+- Channel browsing inside the guide: `←`/`→` show other channels' programmes without switching, `ENTER` switches, `HOME` returns to the playing channel, `PgUp`/`PgDn` skip five pages. New config keys `key_channel_prev`, `key_channel_next`, `key_channel_play`, `key_guide_home`, `key_jump_prev`, `key_jump_next`.
+- Compact overlay: the title is always written out in full on one line (width measured by libass); channel and time range move underneath when needed. Outline of text and clock is now 2 px at 1080p.
+- Full guide: programme titles are no longer cut off; the guide also opens on a channel without EPG data so other channels stay reachable.
+- Fixed channel lookup: the stream URL now finds the channel when the media title is unknown, also with CRLF playlists.
+- `F1` shows a localized key binding panel that stays open until `F1` or `esc`, replacing the five-second one-line message.
 - Normal videos and streams (items outside an M3U playlist, e.g. YouTube via `ytdl_hook`): compact overlay with title, source, position/duration or `LIVE` and current chapter, top progress bar with chapter ticks, and a `TAB` detail view with truncated description and chapter list. New config keys `video_enabled`, `video_chapters`, `video_description_lines`; EPG behaviour for M3U playlists is unchanged.
 - Non-blocking EPG loading and stale-while-revalidate refresh: playlist metadata is read once per playlist (no re-read/re-download on channel switch); cached EPG is shown immediately; missing or stale caches are downloaded, unpacked and parsed asynchronously in the background; cache and index are replaced atomically only after a successful update. `auto_cache_refresh` now defaults to `true`.
 - Manual `F5` reloads M3U metadata and forces a background update while keeping the old guide visible; remote M3U playlists are fetched asynchronously.

@@ -36,6 +36,7 @@ local overlay = {
    update = function(self) self.updated = self.updated + 1 end,
 }
 local osd_w, osd_h = 1920, 1080
+local osd_logs = {}
 local mp = {
    get_osd_size = function() return osd_w, osd_h end,
    set_osd_ass = function(w, h, text) osd_calls[#osd_calls + 1] = {w = w, h = h, text = text} end,
@@ -47,7 +48,7 @@ local mp = {
 local ui = osd.new({
    mp = mp,
    assdraw = {ass_new = new_ass},
-   mp_msg = {info = function() end},
+   mp_msg = {info = function(...) osd_logs[#osd_logs + 1] = table.concat({...}, ' ') end},
    config = config,
    msg_text = {},
 })
@@ -87,6 +88,7 @@ h.ok(fr[3] > fr[1] and fr[3] <= 1861, 'progress fill width stays inside track')
 h.contains(ui.ass.text, '\\an9', 'compact clock right-top anchored')
 h.contains(ui.ass.text, 'pos(1848,16)', 'compact clock aligned to shared right text edge')
 h.contains(ui.ass.text, '\\fs54', 'compact clock is larger than compact title')
+h.contains(ui.ass.text, '\\bord2}{\\shad0}{\\fs54', 'compact clock shares the 2 px compact border')
 
 -- Full mode draws full-screen background plus the same shared bar and clock
 draw_calls = 0
@@ -112,6 +114,7 @@ h.ok(full_track, 'full mode shares progress bar track geometry')
 h.eq(#rect_calls, 1, 'full mode draws only the fill rect')
 h.contains(ui.ass.text, 'pos(1848,16)', 'full mode shares compact clock position')
 h.contains(ui.ass.text, '\\fs54', 'full mode shares compact clock size')
+h.contains(ui.ass.text, '\\bord1}{\\shad0}{\\fs54', 'full mode clock keeps the 1 px border')
 h.not_contains(ui.ass.text, 'pos(1792,21)', 'full mode clock has no separate box')
 
 -- Shared window scale: 720p shrinks bar, margins and clock together
@@ -198,5 +201,19 @@ end
 h.ok(small_rect ~= nil, '720p message banner drawn')
 h.eq(small_rect and small_rect[4], 17, '720p message banner height scales')
 osd_w, osd_h = 1920, 1080
+
+
+-- Message text is plain text: no ASS tags, escape sequences or newlines survive
+osd_logs = {}
+ui:message('Bad {\\fs999\\pos(0,0)} ' .. string.char(27) .. '[2J text\n{\\p1}')
+local payload = osd_calls[#osd_calls].text
+h.not_contains(payload, '{\\fs999', 'message ASS font injection neutralised')
+h.not_contains(payload, '{\\p1}', 'message ASS drawing injection neutralised')
+h.contains(payload, '(/fs999', 'message braces and backslashes neutralised')
+h.ok(payload:find(string.char(27), 1, true) == nil and payload:find('\n', 1, true) == nil,
+     'message payload has no escape or newline')
+h.ok(osd_logs[#osd_logs] ~= nil and not osd_logs[#osd_logs]:find(string.char(27), 1, true)
+     and not osd_logs[#osd_logs]:find('\n', 1, true),
+     'message log line has no escape or newline')
 
 h.report('test_osd', t0)

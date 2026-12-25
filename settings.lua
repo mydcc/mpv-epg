@@ -16,6 +16,12 @@ M.defaults = {
     key_page_next           = 'DOWN',
     key_wheel_prev          = 'WHEEL_UP',
     key_wheel_next          = 'WHEEL_DOWN',
+    key_channel_prev        = 'LEFT',
+    key_channel_next        = 'RIGHT',
+    key_channel_play        = 'ENTER',
+    key_guide_home          = 'HOME',
+    key_jump_prev           = 'PGUP',
+    key_jump_next           = 'PGDWN',
     key_help                = 'F1',
     key_close_program       = 'esc',
 
@@ -122,6 +128,24 @@ M.translations = {
         hint_close          = 'close',
         hint_or             = 'or',
         hint_wheel          = 'Wheel',
+        hint_channel        = 'channel',
+        hint_play           = 'switch',
+        hint_home           = 'back',
+        help_title          = 'Key bindings',
+        help_in_guide       = 'In the guide',
+        help_guide          = 'Programme guide on/off',
+        help_now            = 'Current programme',
+        help_update         = 'Refresh EPG data',
+        help_preload        = 'Load all EPG caches',
+        help_help           = 'This help',
+        help_close          = 'Close',
+        help_page           = 'Previous / next page',
+        help_jump           = 'Skip 5 pages',
+        help_channel        = 'Browse other channels',
+        help_play           = 'Switch to the shown channel',
+        help_home           = 'Back to the playing channel',
+        key_page_up         = 'PgUp',
+        key_page_down       = 'PgDn',
     },
     ['de_DE.UTF-8'] = {
         no_desctiption      = 'Keine Beschreibung',
@@ -160,6 +184,24 @@ M.translations = {
         hint_close          = 'schließen',
         hint_or             = 'oder',
         hint_wheel          = 'Mausrad',
+        hint_channel        = 'Sender',
+        hint_play           = 'umschalten',
+        hint_home           = 'zurück',
+        help_title          = 'Tastenbelegung',
+        help_in_guide       = 'In der Programmübersicht',
+        help_guide          = 'Programmübersicht ein/aus',
+        help_now            = 'Laufende Sendung',
+        help_update         = 'EPG-Daten aktualisieren',
+        help_preload        = 'Alle EPG-Caches laden',
+        help_help           = 'Diese Hilfe',
+        help_close          = 'Schließen',
+        help_page           = 'Seite zurück / vor',
+        help_jump           = '5 Seiten springen',
+        help_channel        = 'Andere Sender ansehen',
+        help_play           = 'Auf angezeigten Sender umschalten',
+        help_home           = 'Zurück zum laufenden Sender',
+        key_page_up         = 'Bild↑',
+        key_page_down       = 'Bild↓',
     },
 }
 
@@ -197,7 +239,7 @@ function M.load(mp_msg)
         mp_msg.warn('mpv-epg: Ignore config.lua -> ', user_config or '')
     end
 
-    config.cache_file_head = 'mpv-epg-CACHE'
+    config.cache_file_head = 'mpv-epg-CACHE2'
     config._theme_overrides = overrides
     theme.apply(config, overrides)
 

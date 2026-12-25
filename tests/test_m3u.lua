@@ -90,4 +90,37 @@ h.eq(with_logo[1].tvg_name, 'One', 'tvg-name parsed')
 h.eq(with_logo[1].logo, 'http://x/c1.png?a=1', 'tvg-logo parsed')
 h.eq(with_logo[1].name, 'Channel One', 'name parsed with logo attributes')
 
+-- CRLF playlists: the stream URL lookup key must not keep the carriage return
+local crlf = m3u.parse_epg_ids((playlist:gsub('\n', '\r\n')), msgs, notify)
+h.eq(crlf.url_ids['http://iptv.example/ch1'], 'Channel One', 'CRLF stream url maps to title')
+h.eq(crlf.url_stream['stream5.m3u8'], 'http://plain.example/path/stream5.m3u8',
+     'CRLF bare stream maps without carriage return')
+
+-- Commas in quoted attributes and in the channel name
+local commas = '#EXTM3U\n#EXTINF:-1 tvg-id="x" group-title="News, Info",Das Erste, HD\nhttp://h.example/1\n'
+h.eq(m3u.parse_epg_ids(commas, msgs, notify).url_ids['http://h.example/1'], 'Das Erste, HD',
+     'name starts after the first comma outside quotes')
+h.eq(m3u.parse_channels(commas)[1].name, 'Das Erste, HD', 'logo entries read the same name')
+
+
+-- Control characters in channel names reach neither keys nor notifications
+notifications = {}
+local esc_name = 'Bad' .. string.char(27) .. '[2JName'
+local esc_ids = m3u.parse_epg_ids(
+   '#EXTM3U\n#EXTINF:-1 tvg-id="x",' .. esc_name .. '\nhttp://h.example/1\n', msgs, notify)
+h.eq(esc_ids.url_ids['http://h.example/1'], 'Bad[2JName', 'escape removed from channel name')
+local esc_clean = true
+for _, msg in ipairs(notifications) do
+   if msg:find(string.char(27), 1, true) then esc_clean = false end
+end
+h.ok(esc_clean, 'notification has no escape character')
+
+-- A tab before the EPG address does not leak credentials into the notice
+notifications = {}
+local tabbed = m3u.parse_epg_url(
+   '#EXTM3U url-tvg="\thttp://user:SECRET@h.example/e.xml"', msgs, notify)
+h.eq(tabbed.urls[1], 'http://user:SECRET@h.example/e.xml', 'tabbed EPG address trimmed')
+h.ok(notifications[1] ~= nil and not notifications[1]:find('SECRET', 1, true),
+     'tabbed EPG address redacted in notice')
+
 h.report('test_m3u', t0)

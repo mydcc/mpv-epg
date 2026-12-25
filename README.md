@@ -12,14 +12,18 @@ full schedule including upcoming programmes is available on demand by key.
 
 - Compact "now playing" overlay on channel switch (`auto_show_mode = 4`):
   text only without background panel or accent bar: large accent programme
-  title left, channel and time range right (`SAT.1 · 22:25–00:45`), plus a
+  title left, always written out in full on one line, channel and time range
+  right (`SAT.1 · 22:25–00:45`), plus a
   compact top OSD progress bar and clock; no description, percentage or
   remaining time. Corner (top/bottom, left/right) configurable.
+- Channel browsing inside the guide: `←` / `→` show another channel's
+  programme while the current one keeps playing, `ENTER` switches to it.
 - Normal videos and streams outside M3U playlists: compact overlay (title,
   uploader/artist or host, position/duration or `LIVE`, current chapter) with
   a top progress bar including chapter ticks; `TAB` opens a detail view with
   truncated description and chapter list.
-- Full guide with descriptions for today and tomorrow: one `JETZT` hero
+- Full guide with descriptions for today and tomorrow (titles written out in
+  full; the guide also opens on channels without EPG data): one `JETZT` hero
   header (channel, date, time range, remaining time, large accent title,
   two-line description), paged programme rows with time column, title and
   two-line description, day separators, alternating bands, footer key hints
@@ -35,6 +39,10 @@ full schedule including upcoming programmes is available on demand by key.
 - Local EPG cache with an index file for large guides, slice loading per
   channel and optional in-memory mode; stale caches refresh asynchronously in
   the background without blocking playback.
+- Playlist and EPG data are treated as untrusted input: downloads are
+  size-limited, `https` is never downgraded to `http` by a redirect, message
+  and log text is sanitized, and credentials in feed addresses are redacted in
+  logs, messages, file names and the cache header.
 - Time zone handling for XMLTV timestamps, playlist `tvg-shift` and manual
   shifts.
 
@@ -66,7 +74,10 @@ cd "$HOME/.config/mpv/scripts/mpv-epg" && git pull
 ```
 
 The script needs all Lua files in that directory (`main.lua` plus the modules,
-`config.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone.
+`config.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone. Running it
+directly also works — with a path (`--script=/path/to/mpv-epg/main.lua`), with a
+bare file name from the script directory (`mpv --script=main.lua ...`), or by
+passing the script directory itself; the module files must stay side by side.
 
 ## Usage
 
@@ -83,15 +94,20 @@ mpv --hwdec https://example.com/iptv.m3u
 |-------|--------|
 | `TAB` | Toggle the full guide on/off (stays open until `TAB` or `esc`) |
 | `↑` / `↓` or mouse wheel `WHEEL_UP` / `WHEEL_DOWN` | Previous / next guide page – active only while the full guide is open |
+| `PgUp` / `PgDn` | Skip five guide pages – guide only |
+| `←` / `→` | Show the previous / next channel's programme without switching; channels without EPG data are skipped – guide only |
+| `ENTER` | Switch to the shown channel – guide only |
+| `HOME` | Back to the playing channel – guide only |
 | `c`   | Show the compact now-playing overlay on demand (auto-closes) |
 | `F5`  | Reload M3U metadata and force a background EPG update for the current playlist |
 | `F6`  | Preload all EPG caches and look up the current channel in any of them |
-| `F1`  | Show the active key bindings as an mpv OSD message |
+| `F1`  | Show / hide the key binding panel |
 | `esc` | Close the overlay |
 
-Paging arrows and mouse wheel are bound through a modal mpv input section that
-is enabled only while the full guide is visible. With the guide closed, arrow
-keys keep mpv's seek behavior and the mouse wheel keeps volume control. No
+The guide-only keys and the mouse wheel are bound through a modal mpv input
+section that is enabled only while the full guide is visible. With the guide
+closed, arrow keys keep mpv's seek behavior and the mouse wheel keeps volume
+control. No
 legacy `h`/`y`/`n`/`k` bindings are registered; all keys are configurable in
 `config.lua`.
 
@@ -125,6 +141,13 @@ By default a small index file is loaded and only the selected channel's slice
 is read from the cache file (`all_cache_in_memory = false`). For small guides
 you can set `all_cache_in_memory = true` to load everything into RAM. If an old
 cache file has no index file, the index is generated automatically once.
+
+Caches written by earlier versions (former URL-derived file name and former
+line format) are converted once on first use: the cache is rewritten in the
+current tab-separated format under a host-and-hash file name with a redacted
+header, and the former files are removed. The converted programmes are
+available immediately, including offline; a former-name file without a
+recognizable cache header is left untouched.
 
 The M3U file is read once per playlist; switching channels reuses cached
 playlist metadata and does not re-read or re-download the playlist. The cache
@@ -162,7 +185,9 @@ language follows the system locale by default (`language = 'auto'`); set it to
 `auto_show_mode = 4` (default) shows the current programme as a text-only
 overlay in the configured screen corner without background panel or accent
 bar: large accent title on the left, channel and time range on the right
-(`SAT.1 · 22:25–00:45`). Title and info keep the original compact presentation
+(`SAT.1 · 22:25–00:45`). The title is never wrapped or cut off: if it does not
+fit beside channel and time, those move underneath it, and only a title wider
+than the whole row is scaled down. Text and clock have a 2 px outline at 1080p. Title and info keep the original compact presentation
 sizes and corner margin (at 1080p: 45 px title, 27 px info, 36 px margin). A
 compact top OSD progress bar and clock are shown without the full-screen
 dimming background. Descriptions, percentages and remaining time are omitted.
@@ -298,19 +323,27 @@ environment variable.
 
 ## Development and tests
 
-`main.lua` contains the mpv wiring (events, key bindings, timers) and uses:
+`main.lua` wires the modules to mpv and uses:
 
+- `bootstrap.lua` — creates the EPG cache directory
+- `views.lua` — overlay state, scrolling, browsing and repaint timers
+- `sources.lua` — loading, refreshing and preloading playlist and EPG data
+- `keys.lua` — key bindings and the modal key section of the guide
 - `settings.lua` — built-in defaults, UI messages and config loading/merging
 - `config.lua` — the single user-editable configuration table
 - `theme.lua` — accent colour sources and palette derivation
 - `util.lua` — time and string helpers
-- `net.lua` — curl, archive extraction, playlist source helpers
+- `net.lua` — restricted curl requests, file loading and playlist source helpers
 - `m3u.lua` — M3U parsing for channel IDs and EPG URLs
 - `xmltv.lua` — XMLTV parser
 - `cache.lua` — cache save/load, index generation and slices
 - `program.lua` — extracts structured schedules from cached EPG data
+- `browse.lua` — channel browsing inside the guide
 - `video_info.lua` — builds compact/detail info for normal videos from mpv properties
-- `guide.lua` — renders the paged full guide and compact overlay in ASS
+- `guide.lua` — renders the paged full guide in ASS
+- `guide_compact.lua`, `guide_video.lua`, `guide_help.lua` — compact overlay,
+  video detail view and key panel
+- `ass.lua` — text and ASS drawing helpers shared by the views
 - `layout.lua` — shared scaling: font sizes, margins, line heights, OSD geometry
 - `osd.lua` — overlay, progress bar, clock and info messages
 - `logos.lua` — `tvg-logo` lookup, async download/cache and `cover-art-files`

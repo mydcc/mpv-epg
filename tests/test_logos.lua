@@ -100,6 +100,7 @@ local set_props = {}
 local async_calls = {}
 local infos, warnings = {}, {}
 local loader_calls = {}
+local defer_load, deferred = false, nil
 local make_dirs = {}
 
 local mp = {
@@ -138,11 +139,15 @@ local function service(config_overrides)
       config = config,
       mp_msg = mp_msg,
       cache_dir = cache_dir,
-      load_playlist = function(path)
+      load_playlist = function(path, done)
          loader_calls[#loader_calls + 1] = path
-         if path == playlist_file then return m3u_text end
-         if path == other_playlist then return other_text end
-         return nil
+         if defer_load then
+            deferred = {path = path, done = done}
+            return
+         end
+         if path == playlist_file then return done(m3u_text) end
+         if path == other_playlist then return done(other_text) end
+         done(nil)
       end,
       make_dir = function(path) make_dirs[#make_dirs + 1] = path end,
    })
@@ -201,6 +206,9 @@ for i, a in ipairs(args) do
 end
 h.eq(found_out, true, 'download writes to temp cache file')
 h.eq(args[#args], 'http://logos.example/two.jpg', 'download requests tvg-logo URL')
+local logo_limit
+for i, a in ipairs(args) do if a == '--max-filesize' then logo_limit = args[i + 1] end end
+h.eq(logo_limit, '16777216', 'logo download size limited')
 write_file(cache_dir .. '/c2.jpg.tmp', 'JPG')
 async_calls[1].cb(true, {status = 0})
 h.eq(state.cover, cache_dir .. '/c2.jpg', 'downloaded logo published when still current')
@@ -271,6 +279,34 @@ for _, line in ipairs(warnings) do
    if line:find('playlist not readable', 1, true) then missing_warn = true end
 end
 h.eq(missing_warn, true, 'unreadable playlist warns')
+
+-- A remote playlist arrives later: nothing blocks, the cover follows
+defer_load = true
+state.cover = ''
+state.playlist_path = 'http://lists.example/get.php?username=bob&password=pw'
+state.properties.path = 'http://stream.example/1'
+state.native = {playlist = {{filename = 'http://stream.example/1', current = true}},
+   ['playlist-pos'] = -1, ['playlist-count'] = 7}
+local slow = service()
+slow:apply('on_load')
+h.ok(deferred ~= nil, 'remote playlist requested')
+h.eq(state.cover, '', 'no cover before the playlist arrived')
+deferred.done(m3u_text)
+h.eq(state.cover, cache_dir .. '/c1.png', 'cover applied once the playlist arrived')
+
+local first = deferred
+state.playlist_path = 'http://lists.example/second.m3u'
+slow:apply('on_load')
+first.done(m3u_text)
+h.eq(#slow.entries, 0, 'late reply for a former playlist is ignored')
+deferred.done(nil)
+for _, line in ipairs(warnings) do
+   h.ok(not line:find('password', 1, true), 'warnings hold no credentials: ' .. line)
+end
+for _, line in ipairs(infos) do
+   h.ok(not line:find('password', 1, true), 'log holds no credentials: ' .. line)
+end
+defer_load = false
 
 -- Disabled service registers nothing and does nothing
 local hooks2, events2, observers2 = {}, {}, {}

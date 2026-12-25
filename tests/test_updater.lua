@@ -10,7 +10,7 @@ os.execute('mkdir -p ' .. tmp)
 
 local config = {
    epg_tmp_dir = tmp,
-   cache_file_head = 'mpv-epg-CACHE',
+   cache_file_head = 'mpv-epg-CACHE2',
    auto_cache_refresh = true,
    cache_refresh_days = 2,
    curl_path = '/usr/bin/curl',
@@ -115,6 +115,7 @@ local url = 'http://example.com/plain.xml'
 local filename = cache.url_to_cache_path(config, utils, url)
 updater:update(url, false)
 h.eq(#calls, 1, 'plain update starts async download')
+h.eq(arg_after(calls[1].opts.args, '--max-filesize'), '536870912', 'EPG download size limited')
 h.eq(calls[1].opts.args[1], '/usr/bin/curl', 'uses configured curl path')
 h.eq(calls[1].opts.playback_only, false, 'subprocess not playback-only')
 local tmp_xml = arg_after(calls[1].opts.args, '-o')
@@ -272,5 +273,65 @@ for _, line in ipairs(warnings) do
 end
 h.eq(has_spawn_warn, true, 'spawn error warning logged')
 
+-- A queued forced re-run keeps the proto policy of the queued request:
+-- a later busy no-op from another playlist context must not widen it.
+local url7 = 'http://example.com/epg7.xml'
+updater:update(url7, false, false)
+local call7 = calls[#calls]
+updater:update(url7, true, false)
+updater:update(url7, false, true)
+local tmp7 = arg_after(call7.opts.args, '-o')
+write_file(tmp7, make_xml('ch7', 'Show Seven'))
+call7.cb(true, {status = 0})
+local call7b = calls[#calls]
+h.eq(arg_after(call7b.opts.args, '--proto'), '=http,https',
+     'queued re-run keeps its own proto policy')
+h.eq(arg_after(call7b.opts.args, '--proto-redir'), '=http,https',
+     'queued re-run redirect policy unchanged')
+local tmp7b = arg_after(call7b.opts.args, '-o')
+write_file(tmp7b, make_xml('ch7', 'Show Seven Again'))
+call7b.cb(true, {status = 0})
+h.eq(updater:is_busy(url7), false, 'queued re-run finishes')
+
+-- fetch_text is size limited too
+h.eq(arg_after(fetch_call.opts.args, '--max-filesize'), '67108864', 'playlist fetch size limited')
+h.eq(fetch_call.opts.capture_size, 64 * 1024 * 1024, 'playlist fetch capture limited')
+
+-- A programme with invalid times must not wedge the updater
+local url8 = 'http://example.com/epg8.xml'
+updater:update(url8, false)
+local call8 = calls[#calls]
+local tmp8 = arg_after(call8.opts.args, '-o')
+write_file(tmp8, [[
+<tv>
+  <programme start="bad" stop="20240101130000 +0000" channel="ch8">
+    <title>Broken</title>
+  </programme>
+</tv>]])
+local ok8, err8 = pcall(call8.cb, true, {status = 0})
+h.ok(ok8, 'invalid programme does not crash update callback: ' .. tostring(err8))
+h.eq(updates[#updates].success, true, 'invalid programme update completes')
+h.eq(updater:is_busy(url8), false, 'busy cleared after invalid programme')
+local calls_before8 = #calls
+updater:update(url8, false)
+h.eq(#calls, calls_before8 + 1, 'next update starts after invalid programme')
+local call8b = calls[#calls]
+write_file(arg_after(call8b.opts.args, '-o'), make_xml('ch8', 'Show Eight'))
+call8b.cb(true, {status = 0})
+
+-- Even a failing cache write must clear the busy state
+local real_save_atomic = cache.save_atomic
+cache.save_atomic = function() error('boom') end
+local url9 = 'http://example.com/epg9.xml'
+updater:update(url9, false)
+local call9 = calls[#calls]
+write_file(arg_after(call9.opts.args, '-o'), make_xml('ch9', 'Show Nine'))
+local ok9, err9 = pcall(call9.cb, true, {status = 0})
+cache.save_atomic = real_save_atomic
+h.ok(ok9, 'cache write error does not crash update callback: ' .. tostring(err9))
+h.eq(updates[#updates].success, false, 'cache write error reports failure')
+h.eq(updater:is_busy(url9), false, 'busy cleared after cache write error')
+
 os.execute('rm -rf ' .. tmp)
+
 h.report('test_updater', t0)

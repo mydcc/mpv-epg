@@ -39,7 +39,7 @@ function M.new(deps)
    }
 
    local function log_notify(msg)
-      self.mp_msg.info('mpv-epg: ', msg or '???')
+      self.mp_msg.info('mpv-epg: ', util.normalize(msg or '???'))
    end
 
    self.updater = self.updater_mod.new({
@@ -157,7 +157,8 @@ function M.new(deps)
          self:load_cache_into_state(filename)
       end
       if force or status == 'missing' or status == 'invalid' or status == 'stale' then
-         self.updater:update(url, force)
+         local path = self.playlist and self.playlist.path or ''
+         self.updater:update(url, force, path:sub(1, 4) ~= 'http')
       end
    end
 
@@ -212,7 +213,7 @@ function M.new(deps)
          else
             self.playlist.data = nil
             self.playlist.is_m3u = false
-            self.mp_msg.warn('mpv-epg: playlist download failed: ' .. path)
+            self.mp_msg.warn('mpv-epg: playlist download failed: ' .. util.redact_url(path))
          end
          if callback then
             callback(true)
@@ -244,14 +245,25 @@ function M.new(deps)
       end
    end
 
+   -- Candidate channel keys, best first. The list has no gaps, so the stream
+   -- URL still finds the channel when the media title is unknown.
    function self:search_variants(media_title, stream_url)
-      return {
-         self.epg_ids[util.normalize(media_title)],
-         util.normalize(media_title),
-         self.url_ids[stream_url],
-         self.url_stream[stream_url],
-         self.url_stream[util.normalize(media_title)],
-      }
+      local title = util.normalize(media_title)
+      local url_name = self.url_ids[stream_url]
+      local variants, seen = {}, {}
+      local function add(value)
+         if value and value ~= '' and not seen[value] then
+            seen[value] = true
+            variants[#variants + 1] = value
+         end
+      end
+      add(self.epg_ids[title])
+      add(title)
+      add(self.epg_ids[url_name])
+      add(url_name)
+      add(self.url_stream[stream_url])
+      add(self.url_stream[title])
+      return variants
    end
 
    function self:ready()

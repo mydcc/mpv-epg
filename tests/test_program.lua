@@ -6,7 +6,7 @@ local settings = require 'settings'
 local config = {}
 for k, v in pairs(settings.defaults) do config[k] = v end
 
-local local_zone = math.floor(os.difftime(os.time(), os.time(os.date('!*t'))) / 3600)
+local local_zone = h.local_zone()
 local function stamp(ts)
    return os.date('%Y%m%d%H%M', ts) .. '00'
 end

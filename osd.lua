@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 -- OSD overlay helpers: info messages, progress bar, clock and background
 -------------------------------------------------------------------------------
+local ass = require 'ass'
 local layout = require 'layout'
 local util = require 'util'
 
@@ -27,13 +28,14 @@ function M.new(deps)
    function self:message(msg)
        local w, h = self.mp.get_osd_size()
        if w and w > 0 then
+          local text = ass.sanitize(msg or '???'):gsub('[%c]', ' ')
           local m = layout.metrics(self.config, w, h)
           local bg_h = round((tonumber(self.config.background_for_info) or 25) * m.scale)
           if bg_h < 1 then bg_h = 1 end
           self.ass.text = ''
           self.ov:remove()
           self.mp.set_osd_ass(0, 0, '')
-          self.mp_msg.info('mpv-epg: ', msg or '???')
+          self.mp_msg.info('mpv-epg: ', text)
           self.ass:new_event() --------------- progress bar background
           self.ass:pos(0, 0) -----------------
           self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
@@ -52,10 +54,39 @@ function M.new(deps)
           self.ass:append('{\\1c&' .. self.config.message_text_color .. '&}') -- text color
           self.ass:append('{\\3c&' .. self.config.border_color .. '&}') -- border color
           self.ass:append('{\\fs' .. m.message_font .. '\\b1}') ---- font size
-          self.ass:append(msg or '???')
+          self.ass:append(text)
           self.mp.set_osd_ass(0, 0, self.ass.text)
           self.ass.text = ''
        end
+   end
+
+   -- Rendered width of one line of text in OSD pixels, measured by libass.
+   -- Returns nil when mpv cannot tell, so callers fall back to an estimate.
+   -- Bounds are clipped to the canvas, so wide text is measured scaled down.
+   function self:text_width(text, size, bold, border, res_w, res_h)
+      if not (res_w and res_w > 0 and res_h and res_h > 0) then
+         return nil
+      end
+      if not self.measure then
+         self.measure = self.mp.create_osd_overlay('ass-events')
+         self.measure.hidden = true
+         self.measure.compute_bounds = true
+      end
+      for _, divisor in ipairs({1, 4, 16}) do
+         local font = math.max(1, math.floor(size / divisor))
+         self.measure.res_x, self.measure.res_y = res_w, res_h
+         self.measure.data = string.format(
+            '{\\an7\\pos(0,0)\\q2\\bord%d\\b%d\\fs%d}%s',
+            border, bold and 1 or 0, font, text)
+         local r = self.measure:update()
+         if type(r) ~= 'table' or not r.x0 or not r.x1 then
+            return nil
+         end
+         if r.x1 < res_w - 1 then
+            return (r.x1 - r.x0) * size / font
+         end
+      end
+      return nil
    end
 
    -- Show progress bar and actual system time.
@@ -164,7 +195,8 @@ function M.new(deps)
         self.ass:append('{\\an9}')
         self.ass:pos(m.right_x, m.clock_y) ------------
         local bold = config.clock_bold and 1 or 0
-        self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
+        local clock_border = compact and m.compact_border_w or m.border_w
+        self.ass:append('{\\bord' .. clock_border .. '}') ------- border size
         self.ass:append('{\\shad0}') ------- shadow
         self.ass:append('{\\fs' .. m.fonts.clock .. '\\b' .. bold .. '}') ---- font-size
         self.ass:append('{\\1c&' .. config.clock_color .. '&}') -- clock color

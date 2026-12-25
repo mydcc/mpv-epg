@@ -10,7 +10,7 @@ package.loaded['config'] = nil
 local config, msgs = settings.load(mp_msg)
 h.eq(config.auto_show_mode, 4, 'default auto_show_mode is compact')
 h.eq(config.compact_position, 'top_left', 'default compact position')
-h.eq(config.cache_file_head, 'mpv-epg-CACHE', 'cache header')
+h.eq(config.cache_file_head, 'mpv-epg-CACHE2', 'cache header')
 h.eq(config.auto_cache_refresh, true, 'background EPG refresh enabled by default')
 h.eq(config.theme, 'auto', 'default theme auto')
 h.eq(config.theme_refresh_interval, 2, 'default theme refresh interval')
@@ -47,6 +47,12 @@ h.eq(settings.defaults.key_update_epg, 'F5', 'built-in default F5')
 h.eq(settings.defaults.key_show_now, 'c', 'built-in default c')
 h.eq(settings.defaults.key_guide_toggle, 'TAB', 'built-in guide toggle TAB')
 h.ok(type(settings.defaults) == 'table', 'settings exposes defaults')
+for name, key in pairs({key_channel_prev = 'LEFT', key_channel_next = 'RIGHT',
+      key_channel_play = 'ENTER', key_guide_home = 'HOME',
+      key_jump_prev = 'PGUP', key_jump_next = 'PGDWN'}) do
+   h.eq(settings.defaults[name], key, 'built-in default ' .. name)
+   h.eq(config[name], key, 'shipped config ' .. name)
+end
 
 -- Overrides from config.lua, unknown keys ignored
 local real_config = package.loaded['config']
@@ -60,7 +66,7 @@ local merged = settings.load(mp_msg)
 h.eq(merged.compact_position, 'bottom_right', 'user compact_position override')
 h.eq(merged.auto_show_mode, 2, 'user auto_show_mode override')
 h.eq(merged.unknown_key, nil, 'unknown config keys ignored')
-h.eq(merged.cache_file_head, 'mpv-epg-CACHE', 'cache header not overridable')
+h.eq(merged.cache_file_head, 'mpv-epg-CACHE2', 'cache header not overridable')
 
 -- Forced fallback palette and explicit per-key color override
 package.loaded['config'] = { theme = 'fallback' }
