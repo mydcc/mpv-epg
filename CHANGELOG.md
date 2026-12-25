@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-25
+
 - Fixed programme times during summer time: everything was shown one hour early. Half-hour and quarter-hour time zones are no longer truncated (existing caches correct themselves at the next refresh or with `F5`).
 - EPG cache files are named after the host and a hash instead of the whole address, so long addresses work and credentials no longer appear in file names; existing caches are renamed on first use. Logs, messages and the cache header show only scheme and host.
 - Channel logos: a remote playlist is fetched in the background and no longer delays the start of playback.
