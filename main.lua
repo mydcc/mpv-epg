@@ -26,7 +26,8 @@ add_script_path(script_directory)
 if debug and debug.getinfo then
    local source = debug.getinfo(1, 'S').source
    if type(source) == 'string' and source:sub(1, 1) == '@' then
-      add_script_path(source:sub(2):match('^(.*)/[^/]+$'))
+      local dir = source:sub(2):match('^(.*)[/\\][^/\\]+$') or '.'
+      add_script_path(dir)
    end
 end
 local home_dir = os.getenv('HOME')

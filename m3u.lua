@@ -119,7 +119,7 @@ function M.parse_epg_url(m3u_data, msgs, notify)
        if line:find('url%-tvg') then
           local epgline = line:match('url%-tvg="(.-)"')
           if epgline then
-             for url in epgline:gmatch('[^, ]+') do
+             for url in epgline:gmatch('[^,%s]+') do
                  notify(msgs.found_epg_source .. ' ' .. util.redact_url(url))
                  result.urls[#result.urls + 1] = url
                  result.has_url = true

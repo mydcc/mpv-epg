@@ -1,20 +1,28 @@
 -------------------------------------------------------------------------------
--- Download, archive extraction and playlist source helpers
+-- curl requests and playlist source helpers
 -------------------------------------------------------------------------------
 local M = {}
 
 -- curl command for an address taken from a playlist: http(s) only (files only
--- for local playlists), never read as an option or as a glob pattern.
--- opts: output, max_time, allow_file
+-- for local playlists), never read as an option or as a glob pattern, and an
+-- https address is never redirected down to plain http.
+-- opts: output, max_time, max_filesize, allow_file
 function M.curl_args(config, source_url, opts)
+   opts = opts or {}
    local curl = config.curl_path
    if not curl or curl == '' then
       curl = 'curl'
    end
+   local url = tostring(source_url or ''):gsub('^[%c%s]+', ''):lower()
+   local is_https = url:sub(1, 8) == 'https://'
    local args = {curl, '-fsSL', '--globoff', '--retry', '2',
       '--connect-timeout', '10', '--max-time', tostring(opts.max_time or 60),
       '--proto', opts.allow_file and '=http,https,file' or '=http,https',
-      '--proto-redir', '=http,https'}
+      '--proto-redir', is_https and '=https' or '=http,https'}
+   if opts.max_filesize then
+      args[#args + 1] = '--max-filesize'
+      args[#args + 1] = tostring(opts.max_filesize)
+   end
    if opts.output then
       args[#args + 1] = '-o'
       args[#args + 1] = opts.output
@@ -22,45 +30,6 @@ function M.curl_args(config, source_url, opts)
    args[#args + 1] = '--'
    args[#args + 1] = source_url
    return args
-end
-
--- Utilite for download data to file
-function M.download_to_file(config, utils, source_url, output_file, range_start, range_final)
-      local args
-      if range_start and range_final then
-         assert(range_start <= range_final)
-         args =
-         {
-             config.curl_path,
-             '-L',
-             '-s',
-             '-r',
-             range_start .. '-' .. range_final,
-             source_url,
-             '-o',
-             output_file
-         }
-      else
-         args =
-         {
-             config.curl_path,
-             '-L',
-             '-s',
-             source_url,
-             '-o',
-             output_file
-         }
-      end
-      local data = utils.subprocess(
-      {
-          cancellable    = false,
-          capture_stdout = false,
-          args = args
-      })
-      if data.status ~= 0 then
-         return false
-      end
-      return true
 end
 
 -- Utilite for load file from filesystem
@@ -88,7 +57,8 @@ end
 function M.fetch_async(mp, config, source_url, done)
    local ok, spawned = pcall(mp.command_native_async, {
       name = 'subprocess',
-      args = M.curl_args(config, source_url, {max_time = 60}),
+      args = M.curl_args(config, source_url,
+         {max_time = 60, max_filesize = 64 * 1024 * 1024}),
       capture_stdout = true,
       capture_stderr = true,
       capture_size = 64 * 1024 * 1024,
@@ -100,35 +70,6 @@ function M.fetch_async(mp, config, source_url, done)
    if not ok or spawned == false then
       done(nil)
    end
-end
-
--- Utilite for extract archive in memory
-function M.extract_file_to_data(config, utils, mp_msg, source_file)
-   if not source_file then
-      return nil
-   end
-
-   local args
-   if config.zip_software == 1 then
-      args = { config.zip_path, '-c', '-d', source_file }
-   elseif config.zip_software == 2 then
-      args = { config.zip_path, 'x', '-so', source_file }
-   else
-      mp_msg.error("mpv-epg: invalid zip_software setting (" .. tostring(config.zip_software) .. ")")
-      return nil
-   end
-
-   local data = utils.subprocess(
-   {
-       capture_size   = 1024 * 1024 * 1024,
-       cancellable    = false,
-       capture_stdout = true,
-       args = args
-   })
-   if data.status ~= 0 then
-      return nil
-   end
-   return data.stdout
 end
 
 -- Check if loaded M3U data is an IPTV playlist

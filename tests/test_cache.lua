@@ -17,7 +17,7 @@ local utils = {
 
 local config = {
    epg_tmp_dir = tmp,
-   cache_file_head = 'mpv-epg-CACHE',
+   cache_file_head = 'mpv-epg-CACHE2',
    auto_cache_refresh = false,
    cache_refresh_days = 2,
 }
@@ -61,17 +61,31 @@ h.ok(not base:find('bob') and not base:find('ssss') and not base:find('[?&=@:]')
      'no credentials in the file name: ' .. base)
 
 -- A cache stored under the former URL-derived name is taken over
-local old_url = 'http://old.example/guide.xml'
-local old_name = tmp .. '/httpoldexampleguidexml'
-for _, suffix in ipairs({'', '_index'}) do
-   local f = assert(io.open(old_name .. suffix, 'w'))
-   f:write(config.cache_file_head .. '=' .. old_url .. '\n')
-   f:close()
-end
+local old_url = 'http://user:pw@old.example/guide.xml'
+local old_name = tmp .. '/httpuserpw@oldexampleguidexml'
+local of = assert(io.open(old_name, 'w'))
+of:write('mpv-epg-CACHE=' .. old_url .. '\n')
+of:write('chOld "Old Channel" 20240101120000 20240101130000 1 "Old Show" "Old desc"\n')
+of:close()
+local oi = assert(io.open(old_name .. '_index', 'w'))
+oi:write('garbage index\n')
+oi:close()
 local new_name, old_state = cache.status(config, utils, old_url)
 h.eq(old_state, 'fresh', 'former cache stays usable')
-h.ok(io.open(new_name) ~= nil and io.open(new_name .. '_index') ~= nil, 'cache and index renamed')
+h.ok(io.open(new_name) ~= nil and io.open(new_name .. '_index') ~= nil, 'cache and index converted')
 h.eq(io.open(old_name), nil, 'former file name is gone')
+local old_head = io.open(new_name):read('*l')
+h.ok(old_head:sub(1, 14) == 'mpv-epg-CACHE2' and not old_head:find('pw', 1, true),
+     'converted cache has new header without credentials')
+local converted, converted_alias = cache.load(new_name, nil, nil, log)
+h.ok(converted ~= nil and converted['chOld'] ~= nil, 'converted cache loads offline')
+if converted and converted['chOld'] then
+   h.eq(converted['chOld'][1].title, 'Old Show', 'converted programme title survives')
+   h.eq(converted['chOld'][1].start, '20240101120000', 'converted programme start survives')
+   h.ok(converted_alias['Old Channel'] == converted['chOld'], 'converted alias survives')
+end
+local converted_index = cache.load_index(new_name .. '_index')
+h.ok(converted_index ~= nil and converted_index['chOld'] ~= nil, 'converted index regenerated')
 
 local half = tmp .. '/half'
 cache.save(config, {c = {{title = 't', desc = 'd', zone = 5.5, start = '20240101120000',
@@ -239,5 +253,64 @@ for what, idx in pairs({saved = saved_index or {}, generated = generated_index o
    end
 end
 
+-- A former-name file without a cache header is left alone, not adopted
+local bogus_url = 'http://bogus.example/x.xml'
+local bogus_name = tmp .. '/httpbogusexamplexxml'
+local bf = assert(io.open(bogus_name, 'w'))
+bf:write('NOT A CACHE\n')
+bf:close()
+local bogus_new, bogus_state = cache.status(config, utils, bogus_url)
+h.eq(bogus_state, 'invalid', 'former-name file without header is invalid')
+h.ok(io.open(bogus_name) ~= nil, 'unrecognized former file is not moved')
+h.eq(io.open(bogus_new), nil, 'no adopted cache written for unrecognized file')
+
+-- Programmes with missing fields are skipped/coerced, never crash the save
+local sparse = tmp .. '/sparse'
+local sparse_ok = cache.save(config, {chS = {
+   {title = 'NoStart', stop = '20240101130000', zone = 1, desc = 'x', name = {'S'}},
+   {title = 'Good', start = '20240101120000', stop = '20240101130000', zone = 1,
+    desc = 'x', name = {'S'}},
+   {start = '20240101140000', stop = '20240101150000'},
+}}, sparse, 'http://h.example/s.xml')
+h.eq(sparse_ok, true, 'save with incomplete programmes succeeds')
+local sparse_loaded = cache.load(sparse, nil, nil, log)
+h.ok(sparse_loaded ~= nil and sparse_loaded['chS'] ~= nil, 'sparse cache loads')
+if sparse_loaded and sparse_loaded['chS'] then
+   h.eq(#sparse_loaded['chS'], 2, 'programme without start skipped, others kept')
+   h.eq(sparse_loaded['chS'][1].title, 'Good', 'complete programme kept')
+   h.eq(sparse_loaded['chS'][2].title, '', 'missing title becomes empty')
+   h.eq(sparse_loaded['chS'][2].zone, 0, 'missing zone becomes 0')
+end
+
+-- Control characters in channel/alias cannot forge index entries
+local nasty = tmp .. '/nasty'
+h.ok(cache.save(config, {['FAKE\nCHAN'] = {{title = 't', desc = 'd', zone = 1,
+   start = '20240101120000', stop = '20240101130000',
+   name = {'Good', 'EVIL, 0, 999'}}}}, nasty, 'http://h.example/n.xml'), 'nasty cache saved')
+local nasty_index = cache.load_index(nasty .. '_index')
+h.ok(nasty_index ~= nil and nasty_index['FAKE CHAN'] ~= nil, 'index key cleaned of newline')
+h.eq(nasty_index and nasty_index['FAKE'], nil, 'no forged index entry from newline')
+h.ok(nasty_index ~= nil and nasty_index['EVIL, 0, 999'] ~= nil,
+     'comma alias stays one index entry')
+local nasty_loaded = cache.load(nasty, nil, nil, log)
+h.ok(nasty_loaded ~= nil and nasty_loaded['FAKE CHAN'] ~= nil, 'data channel cleaned of newline')
+
+-- Former line format is still readable directly (preload before any status)
+local former = tmp .. '/former'
+local ff = assert(io.open(former, 'w'))
+ff:write('mpv-epg-CACHE=http://h.example/f.xml\n')
+ff:write('chF "Former" 20240101120000 20240101130000 2 "Former Show" "Former desc"\n')
+ff:close()
+local former_loaded, former_alias = cache.load(former, nil, nil, log)
+h.ok(former_loaded ~= nil and former_loaded['chF'] ~= nil, 'former line format loads')
+if former_loaded and former_loaded['chF'] then
+   h.eq(former_loaded['chF'][1].title, 'Former Show', 'former title parsed')
+   h.ok(former_alias['Former'] == former_loaded['chF'], 'former alias parsed')
+end
+h.ok(cache.generate_index(former), 'former format index generated')
+local former_index = cache.load_index(former .. '_index')
+h.ok(former_index ~= nil and former_index['chF'] ~= nil, 'former channel indexed')
+
 os.execute('rm -rf ' .. tmp)
+
 h.report('test_cache', t0)

@@ -206,6 +206,9 @@ for i, a in ipairs(args) do
 end
 h.eq(found_out, true, 'download writes to temp cache file')
 h.eq(args[#args], 'http://logos.example/two.jpg', 'download requests tvg-logo URL')
+local logo_limit
+for i, a in ipairs(args) do if a == '--max-filesize' then logo_limit = args[i + 1] end end
+h.eq(logo_limit, '16777216', 'logo download size limited')
 write_file(cache_dir .. '/c2.jpg.tmp', 'JPG')
 async_calls[1].cb(true, {status = 0})
 h.eq(state.cover, cache_dir .. '/c2.jpg', 'downloaded logo published when still current')

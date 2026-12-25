@@ -4,9 +4,7 @@
 local M = {}
 
 function M.normalize(s)
-    return (s or "")
-        :gsub("\r", "")
-        :gsub("\n", "")
+    return tostring(s or ""):gsub("[%c]", "")
         :gsub("%s+$", "")
         :gsub("^%s+", "")
 end
@@ -79,12 +77,25 @@ end
 -- Scheme and host only, for logs and messages: IPTV addresses carry the
 -- credentials in user info, path or query. Local paths stay unchanged.
 function M.redact_url(url)
-   local text = tostring(url or '')
-   local scheme, authority, rest = text:match('^(%a[%w+.-]*://)([^/?#]*)(.*)$')
-   if not scheme then
-      return text
+   local text = tostring(url or ''):gsub('^[%c%s]+', '')
+   local function host(authority)
+      return authority:gsub('^.*@', '')
    end
-   return scheme .. authority:gsub('^.*@', '') .. (rest ~= '' and '/…' or '')
+   if text:sub(1, 2) == '//' or text:sub(1, 2) == '\\\\' then
+      local authority, rest = text:sub(3):match('^([^/\\?#]*)(.*)$')
+      return '//' .. host(authority) .. (rest ~= '' and '/…' or '')
+   end
+   local scheme, sep, authority, rest =
+      text:match('^(%a[%w+.-]*):([/\\]*)([^/\\?#]*)(.*)$')
+   if scheme and #scheme > 1 and sep ~= '' then
+      return scheme .. '://' .. host(authority) .. (rest ~= '' and '/…' or '')
+   end
+   local segment = text:match('^([^/\\?#]*)')
+   if segment and segment:find('@', 1, true) then
+      local tail = text:sub(#segment + 1)
+      return host(segment) .. (tail ~= '' and '/…' or '')
+   end
+   return text
 end
 
 return M

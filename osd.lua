@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 -- OSD overlay helpers: info messages, progress bar, clock and background
 -------------------------------------------------------------------------------
+local ass = require 'ass'
 local layout = require 'layout'
 local util = require 'util'
 
@@ -27,13 +28,14 @@ function M.new(deps)
    function self:message(msg)
        local w, h = self.mp.get_osd_size()
        if w and w > 0 then
+          local text = ass.sanitize(msg or '???'):gsub('[%c]', ' ')
           local m = layout.metrics(self.config, w, h)
           local bg_h = round((tonumber(self.config.background_for_info) or 25) * m.scale)
           if bg_h < 1 then bg_h = 1 end
           self.ass.text = ''
           self.ov:remove()
           self.mp.set_osd_ass(0, 0, '')
-          self.mp_msg.info('mpv-epg: ', msg or '???')
+          self.mp_msg.info('mpv-epg: ', text)
           self.ass:new_event() --------------- progress bar background
           self.ass:pos(0, 0) -----------------
           self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
@@ -52,7 +54,7 @@ function M.new(deps)
           self.ass:append('{\\1c&' .. self.config.message_text_color .. '&}') -- text color
           self.ass:append('{\\3c&' .. self.config.border_color .. '&}') -- border color
           self.ass:append('{\\fs' .. m.message_font .. '\\b1}') ---- font size
-          self.ass:append(msg or '???')
+          self.ass:append(text)
           self.mp.set_osd_ass(0, 0, self.ass.text)
           self.ass.text = ''
        end

@@ -3,8 +3,11 @@
 ## Unreleased
 
 - Internal: `main.lua` and `guide.lua` are split into one module per task; behaviour unchanged.
-- Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. The cache format changed, so every EPG source is downloaded once again after the update.
-- Addresses from playlists are passed to `curl` as plain `http`/`https` addresses only (`file://` only for local playlists).
+- Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. Caches in the former format (former file name and line format) are converted once on first use — the rewritten header no longer contains the raw address — and stay usable offline; a former-name file without a recognizable cache header is left untouched.
+- Addresses from playlists are passed to `curl` as plain `http`/`https` addresses only (`file://` only for local playlists). Downloads are size-limited (EPG 512 MiB, playlists 64 MiB, logos 16 MiB), and an `https` address is never redirected down to plain `http`. Logs and messages redact credentials even in malformed address spellings (leading whitespace/tabs, protocol-relative or backslash forms).
+- Fixed malformed programmes breaking EPG updates: a programme without numeric start/stop times is skipped instead of crashing the cache save and wedging that source until restart. A queued forced re-run keeps the `curl` protocol policy of the queued request.
+- Message overlay and log lines are sanitized: text from playlists, EPG data and cache file names can no longer inject ASS markup, escape sequences or forged log lines into the OSD or terminal. Control characters are also cleaned from cache index entries.
+- Fixed loading with a bare script file name (`mpv --script=main.lua` from the script directory) and with Windows backslash paths; on Windows a cache directory that cannot be created is now reported instead of crashing the script.
 
 ## 0.2.1 - 2026-12-25
 

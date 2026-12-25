@@ -36,6 +36,7 @@ local overlay = {
    update = function(self) self.updated = self.updated + 1 end,
 }
 local osd_w, osd_h = 1920, 1080
+local osd_logs = {}
 local mp = {
    get_osd_size = function() return osd_w, osd_h end,
    set_osd_ass = function(w, h, text) osd_calls[#osd_calls + 1] = {w = w, h = h, text = text} end,
@@ -47,7 +48,7 @@ local mp = {
 local ui = osd.new({
    mp = mp,
    assdraw = {ass_new = new_ass},
-   mp_msg = {info = function() end},
+   mp_msg = {info = function(...) osd_logs[#osd_logs + 1] = table.concat({...}, ' ') end},
    config = config,
    msg_text = {},
 })
@@ -200,5 +201,19 @@ end
 h.ok(small_rect ~= nil, '720p message banner drawn')
 h.eq(small_rect and small_rect[4], 17, '720p message banner height scales')
 osd_w, osd_h = 1920, 1080
+
+
+-- Message text is plain text: no ASS tags, escape sequences or newlines survive
+osd_logs = {}
+ui:message('Bad {\\fs999\\pos(0,0)} ' .. string.char(27) .. '[2J text\n{\\p1}')
+local payload = osd_calls[#osd_calls].text
+h.not_contains(payload, '{\\fs999', 'message ASS font injection neutralised')
+h.not_contains(payload, '{\\p1}', 'message ASS drawing injection neutralised')
+h.contains(payload, '(/fs999', 'message braces and backslashes neutralised')
+h.ok(payload:find(string.char(27), 1, true) == nil and payload:find('\n', 1, true) == nil,
+     'message payload has no escape or newline')
+h.ok(osd_logs[#osd_logs] ~= nil and not osd_logs[#osd_logs]:find(string.char(27), 1, true)
+     and not osd_logs[#osd_logs]:find('\n', 1, true),
+     'message log line has no escape or newline')
 
 h.report('test_osd', t0)

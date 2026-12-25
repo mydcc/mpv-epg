@@ -62,28 +62,32 @@ function M.parse(data, SLAXML, no_description, log)
      closeElement = function(name)
            if name == 'programme' then
               if start and stop and channel and title then
-                 if not desc then
-                    desc = no_description
-                 end
-                 desc = desc:gsub('[\r\n ]+', ' '); -- only one line
-                 if not programme[channel] then
-                    programme[channel] = {}
-                 end
-                 programme[channel][#programme[channel] + 1] =
-                 {
-                    title = title;
-                    name = channels[channel] or {'#'};
-                    start = start:match('(%d+)%s-');  -- del timezone
-                    stop = stop:match('(%d+)%s-');    -- del timezone
-                    desc = desc;
-                    zone = util.get_time_zone(start);
-                 }
-
-                 if channels[channel] then
-                    for _, aliase in pairs(channels[channel]) do
-                        programme_aliace[aliase] = programme[channel]
+                  local start_ts = start:match('(%d+)%s-') -- del timezone
+                  local stop_ts = stop:match('(%d+)%s-')
+                  if start_ts and stop_ts then
+                    if not desc then
+                       desc = no_description
                     end
-                 end
+                    desc = desc:gsub('[\r\n ]+', ' '); -- only one line
+                    if not programme[channel] then
+                       programme[channel] = {}
+                    end
+                    programme[channel][#programme[channel] + 1] =
+                    {
+                       title = title;
+                       name = channels[channel] or {'#'};
+                       start = start_ts;
+                       stop = stop_ts;
+                       desc = desc;
+                       zone = util.get_time_zone(start);
+                    }
+
+                    if channels[channel] then
+                       for _, aliase in pairs(channels[channel]) do
+                           programme_aliace[aliase] = programme[channel]
+                       end
+                    end
+                  end
 
                  title   = nil
                  start   = nil
@@ -100,7 +104,7 @@ function M.parse(data, SLAXML, no_description, log)
                  end
                  for _, aliase in ipairs(display_name) do
                      channels[channel_id][#channels[channel_id] + 1] = aliase
-                     log.info(channel_id, ' -> ', aliase)
+                     log.info(util.normalize(channel_id), ' -> ', util.normalize(aliase))
                  end
               end
               channel_id   = nil

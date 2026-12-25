@@ -45,7 +45,7 @@ function M.cache_dir(deps)
       })
 
       local info = utils.file_info(config.epg_tmp_dir)
-      if not info.is_dir then
+      if not (info and info.is_dir) then
          notify(msg_text.failed_create_dir .. ' ' .. config.epg_tmp_dir)
          return nil
       end

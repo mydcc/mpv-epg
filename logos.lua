@@ -214,6 +214,7 @@ function M.new(deps)
 
       local tmp = dest .. '.tmp'
       local args = curl_args(cfg, entry.logo, {max_time = 30, output = tmp,
+         max_filesize = 16 * 1024 * 1024,
          allow_file = (self.playlist_path or ''):sub(1, 4) ~= 'http'})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
@@ -256,7 +257,7 @@ function M.new(deps)
       if not entry.logo or entry.logo == '' then
          self:set_cover('')
          self.mp_msg.info(string.format('mpv-epg logos[%s]: no tvg-logo for %s',
-                                        source, tostring(entry.name or '')))
+                                        source, util.normalize(entry.name)))
          return
       end
       local dest = self:dest_for(entry)
@@ -266,11 +267,11 @@ function M.new(deps)
          end
          self.mp_msg.info(string.format('mpv-epg logos[%s/%s]: %s -> %s',
                                         source, tostring(how or ''),
-                                        tostring(entry.name or ''), dest))
+                                        util.normalize(entry.name), dest))
       else
          self.mp_msg.info(string.format('mpv-epg logos[%s/%s]: loading logo for %s',
                                         source, tostring(how or ''),
-                                        tostring(entry.name or '')))
+                                        util.normalize(entry.name)))
          self:download_logo(entry, function(ok, d)
             if ok then
                local now = self:find_entry()
@@ -336,7 +337,7 @@ function M.new(deps)
          end
       end
       self.mp_msg.info(string.format('mpv-epg logos[playlist-pos]: pos=%d entry=%s',
-                                     pos, entry and tostring(entry.name or '') or 'none'))
+                                     pos, entry and util.normalize(entry.name) or 'none'))
       if entry then
          self:apply_entry(entry, 'playlist-pos', 'pos')
       end

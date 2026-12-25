@@ -39,7 +39,7 @@ function M.new(deps)
    }
 
    local function log_notify(msg)
-      self.mp_msg.info('mpv-epg: ', msg or '???')
+      self.mp_msg.info('mpv-epg: ', util.normalize(msg or '???'))
    end
 
    self.updater = self.updater_mod.new({

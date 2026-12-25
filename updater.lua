@@ -22,8 +22,8 @@ function M.new(deps)
       log = deps.log,
       on_updated = deps.on_updated,
       in_progress = {},
-      allow_file = {},
       pending_force = {},
+      pending_allow_file = {},
    }
 
    function self:is_busy(url)
@@ -41,7 +41,9 @@ function M.new(deps)
       end
       if self.pending_force[url] then
          self.pending_force[url] = nil
-         self:update(url, true, self.allow_file[url])
+         local allow_file = self.pending_allow_file[url]
+         self.pending_allow_file[url] = nil
+         self:update(url, true, allow_file)
       end
    end
 
@@ -56,17 +58,21 @@ function M.new(deps)
          self:fail(url, filename, 'empty data')
          return
       end
-      local cache_data, cache_aliase =
-          self.xmltv.parse(data, self.SLAXML, self.msg_text.no_desctiption, self.log)
+      local parsed, cache_data, cache_aliase =
+          pcall(self.xmltv.parse, data, self.SLAXML, self.msg_text.no_desctiption, self.log)
       data = nil -- luacheck: ignore
       collectgarbage('collect')
-      if not cache_data then
+      if not parsed or not cache_data then
          self:fail(url, filename, 'parse error')
          return
       end
-      local saved, index = self.cache.save_atomic(self.config, cache_data,
-                                                  filename, url)
-      if not saved then
+      local saved_ok, saved, index = pcall(self.cache.save_atomic, self.config,
+                                           cache_data, filename, url)
+      if not saved_ok then
+         self.mp_msg.warn('mpv-epg: EPG cache write failed for ' ..
+                          util.redact_url(url) .. ': ' .. tostring(saved))
+      end
+      if not saved_ok or not saved then
          self:fail(url, filename, 'cache write error')
          return
       end
@@ -113,10 +119,10 @@ function M.new(deps)
       if not url or url == '' then
          return
       end
-      self.allow_file[url] = allow_file
       if self.in_progress[url] then
          if force then
             self.pending_force[url] = true
+            self.pending_allow_file[url] = allow_file
          end
          return
       end
@@ -127,7 +133,8 @@ function M.new(deps)
       os.remove(tmp)
       self.mp_msg.info('mpv-epg: updating EPG: ' .. util.redact_url(url))
       local args = curl_args(self.config, url,
-         {max_time = 180, output = tmp, allow_file = allow_file})
+         {max_time = 180, output = tmp, allow_file = allow_file,
+          max_filesize = 512 * 1024 * 1024})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
          args = args,
@@ -156,13 +163,14 @@ function M.new(deps)
 
    -- Fetch arbitrary text (remote M3U playlist) asynchronously.
    function self:fetch_text(url, callback)
-      local args = curl_args(self.config, url, {max_time = 60})
+      local args = curl_args(self.config, url,
+         {max_time = 60, max_filesize = 64 * 1024 * 1024})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
          args = args,
          capture_stdout = true,
          capture_stderr = true,
-         capture_size = 1024 * 1024 * 1024,
+         capture_size = 64 * 1024 * 1024,
          playback_only = false,
       }, function(success, res)
          local good = success and res and res.status == 0 and type(res.stdout) == 'string'

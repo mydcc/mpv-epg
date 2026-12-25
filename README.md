@@ -39,6 +39,10 @@ full schedule including upcoming programmes is available on demand by key.
 - Local EPG cache with an index file for large guides, slice loading per
   channel and optional in-memory mode; stale caches refresh asynchronously in
   the background without blocking playback.
+- Playlist and EPG data are treated as untrusted input: downloads are
+  size-limited, `https` is never downgraded to `http` by a redirect, message
+  and log text is sanitized, and credentials in feed addresses are redacted in
+  logs, messages, file names and the cache header.
 - Time zone handling for XMLTV timestamps, playlist `tvg-shift` and manual
   shifts.
 
@@ -70,7 +74,10 @@ cd "$HOME/.config/mpv/scripts/mpv-epg" && git pull
 ```
 
 The script needs all Lua files in that directory (`main.lua` plus the modules,
-`config.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone.
+`config.lua` and `vendor/slaxml.lua`); do not copy `main.lua` alone. Running it
+directly also works — with a path (`--script=/path/to/mpv-epg/main.lua`), with a
+bare file name from the script directory (`mpv --script=main.lua ...`), or by
+passing the script directory itself; the module files must stay side by side.
 
 ## Usage
 
@@ -134,6 +141,13 @@ By default a small index file is loaded and only the selected channel's slice
 is read from the cache file (`all_cache_in_memory = false`). For small guides
 you can set `all_cache_in_memory = true` to load everything into RAM. If an old
 cache file has no index file, the index is generated automatically once.
+
+Caches written by earlier versions (former URL-derived file name and former
+line format) are converted once on first use: the cache is rewritten in the
+current tab-separated format under a host-and-hash file name with a redacted
+header, and the former files are removed. The converted programmes are
+available immediately, including offline; a former-name file without a
+recognizable cache header is left untouched.
 
 The M3U file is read once per playlist; switching channels reuses cached
 playlist metadata and does not re-read or re-download the playlist. The cache
@@ -319,7 +333,7 @@ environment variable.
 - `config.lua` — the single user-editable configuration table
 - `theme.lua` — accent colour sources and palette derivation
 - `util.lua` — time and string helpers
-- `net.lua` — curl, archive extraction, playlist source helpers
+- `net.lua` — restricted curl requests, file loading and playlist source helpers
 - `m3u.lua` — M3U parsing for channel IDs and EPG URLs
 - `xmltv.lua` — XMLTV parser
 - `cache.lua` — cache save/load, index generation and slices

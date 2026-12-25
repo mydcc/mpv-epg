@@ -48,4 +48,59 @@ h.contains(joined(args), ' --max-time 30 ', 'time limit')
 h.contains(joined(net.curl_args({}, 'file:///x', {allow_file = true})), ' --proto =http,https,file ',
            'local playlists may name local files')
 
+
+-- Control characters never survive normalization (log/OSD safety)
+h.eq(util.normalize('Bad' .. string.char(27) .. '[2JName'), 'Bad[2JName',
+     'normalize removes escape characters')
+h.eq(util.normalize('a\tb\nc\rd'), 'abcd', 'normalize removes tab and line breaks')
+
+-- Redaction also holds for non-standard address spellings
+h.eq(util.redact_url('\thttp://user:SECRET@host.example/x'), 'http://host.example/…',
+     'tab-prefixed address is redacted')
+h.eq(util.redact_url('  https://user:SECRET@host.example/x?q=1'), 'https://host.example/…',
+     'space-prefixed address is redacted')
+h.eq(util.redact_url('//user:SECRET@host.example/x'), '//host.example/…',
+     'protocol-relative address is redacted')
+h.eq(util.redact_url('http:\\user:SECRET@host.example\\x'), 'http://host.example/…',
+     'backslash address is redacted')
+h.eq(util.redact_url('user:SECRET@host.example/x'), 'host.example/…',
+     'address without scheme is redacted')
+h.eq(util.redact_url('C:\\Users\\me\\pl.m3u'), 'C:\\Users\\me\\pl.m3u',
+     'Windows path unchanged')
+
+-- curl: an https address must not be redirected down to plain http
+local function arg_after(args, flag)
+   for i, a in ipairs(args) do if a == flag then return args[i + 1] end end
+end
+h.eq(arg_after(net.curl_args({}, 'https://host.example/e.xml', {}), '--proto-redir'),
+     '=https', 'https address is not redirected to http')
+h.eq(arg_after(net.curl_args({}, 'http://host.example/e.xml', {}), '--proto-redir'),
+     '=http,https', 'http address keeps http redirects')
+h.eq(arg_after(net.curl_args({}, 'http://host.example/e.xml', {max_filesize = 12345}),
+              '--max-filesize'), '12345', 'download size limit passed to curl')
+
+-- Windows cache directory: file_info may return nil for a missing directory
+local bootstrap = require 'bootstrap'
+local real_getenv = os.getenv
+os.getenv = function(name)
+   if name == 'HOME' then return nil end
+   if name == 'LOCALAPPDATA' then return 'C:\\Users\\me' end
+   return real_getenv(name)
+end
+local boot_notices = {}
+local boot_ok, boot_result = pcall(bootstrap.cache_dir, {
+   mp = {set_osd_ass = function() end, command_native = function(cmd) return cmd[2] end},
+   utils = {subprocess = function() return {status = 0} end,
+            file_info = function() return nil end},
+   mp_msg = {error = function() end},
+   config = {},
+   msg_text = {failed_create_dir = 'Failed to create'},
+   notify = function(msg) boot_notices[#boot_notices + 1] = msg end,
+})
+os.getenv = real_getenv
+h.ok(boot_ok, 'missing Windows cache dir is handled, not a crash: ' .. tostring(boot_result))
+h.eq(boot_result, nil, 'missing Windows cache dir reports failure')
+h.ok(boot_notices[1] ~= nil and boot_notices[1]:find('Failed to create', 1, true) ~= nil,
+     'missing Windows cache dir notifies')
+
 h.report('test_util', t0)
