@@ -87,6 +87,7 @@ h.ok(fr[3] > fr[1] and fr[3] <= 1861, 'progress fill width stays inside track')
 h.contains(ui.ass.text, '\\an9', 'compact clock right-top anchored')
 h.contains(ui.ass.text, 'pos(1848,16)', 'compact clock aligned to shared right text edge')
 h.contains(ui.ass.text, '\\fs54', 'compact clock is larger than compact title')
+h.contains(ui.ass.text, '\\bord2}{\\shad0}{\\fs54', 'compact clock shares the 2 px compact border')
 
 -- Full mode draws full-screen background plus the same shared bar and clock
 draw_calls = 0
@@ -112,6 +113,7 @@ h.ok(full_track, 'full mode shares progress bar track geometry')
 h.eq(#rect_calls, 1, 'full mode draws only the fill rect')
 h.contains(ui.ass.text, 'pos(1848,16)', 'full mode shares compact clock position')
 h.contains(ui.ass.text, '\\fs54', 'full mode shares compact clock size')
+h.contains(ui.ass.text, '\\bord1}{\\shad0}{\\fs54', 'full mode clock keeps the 1 px border')
 h.not_contains(ui.ass.text, 'pos(1792,21)', 'full mode clock has no separate box')
 
 -- Shared window scale: 720p shrinks bar, margins and clock together

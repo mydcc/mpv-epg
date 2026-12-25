@@ -90,4 +90,10 @@ h.eq(with_logo[1].tvg_name, 'One', 'tvg-name parsed')
 h.eq(with_logo[1].logo, 'http://x/c1.png?a=1', 'tvg-logo parsed')
 h.eq(with_logo[1].name, 'Channel One', 'name parsed with logo attributes')
 
+-- CRLF playlists: the stream URL lookup key must not keep the carriage return
+local crlf = m3u.parse_epg_ids((playlist:gsub('\n', '\r\n')), msgs, notify)
+h.eq(crlf.url_ids['http://iptv.example/ch1'], 'Channel One', 'CRLF stream url maps to title')
+h.eq(crlf.url_stream['stream5.m3u8'], 'http://plain.example/path/stream5.m3u8',
+     'CRLF bare stream maps without carriage return')
+
 h.report('test_m3u', t0)

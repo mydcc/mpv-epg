@@ -55,7 +55,8 @@ function M.parse_epg_ids(m3u_data, msgs, notify)
    end
 
    local curr_name = nil
-   for line in m3u_data:gmatch('[^\n]+') do
+   for raw in m3u_data:gmatch('[^\n]+') do
+       local line = raw:gsub('\r$', '')
        if line:find('#EXTINF') then
           local name = line:match('%,(.+)')
           local id   = line:match('tvg%-id="(.-)"')

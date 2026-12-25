@@ -244,14 +244,25 @@ function M.new(deps)
       end
    end
 
+   -- Candidate channel keys, best first. The list has no gaps, so the stream
+   -- URL still finds the channel when the media title is unknown.
    function self:search_variants(media_title, stream_url)
-      return {
-         self.epg_ids[util.normalize(media_title)],
-         util.normalize(media_title),
-         self.url_ids[stream_url],
-         self.url_stream[stream_url],
-         self.url_stream[util.normalize(media_title)],
-      }
+      local title = util.normalize(media_title)
+      local url_name = self.url_ids[stream_url]
+      local variants, seen = {}, {}
+      local function add(value)
+         if value and value ~= '' and not seen[value] then
+            seen[value] = true
+            variants[#variants + 1] = value
+         end
+      end
+      add(self.epg_ids[title])
+      add(title)
+      add(self.epg_ids[url_name])
+      add(url_name)
+      add(self.url_stream[stream_url])
+      add(self.url_stream[title])
+      return variants
    end
 
    function self:ready()

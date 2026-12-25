@@ -88,7 +88,10 @@ local long_compact = guide.render_compact({
    },
 }, config, {w = 1920, h = 1080}, '202401011030', {channel = 'Kanal', msgs = en})
 h.not_contains(long_compact, '\\N', 'long compact title uses separate line events')
-h.contains(long_compact, '\\pos(36,92)', 'second compact title line spaced by shared line height')
+h.not_contains(long_compact, '…', 'long compact title is never cut off')
+h.contains(long_compact, string.rep('Langer Titel ', 19) .. 'Langer Titel', 'long compact title written out in full')
+h.not_contains(long_compact, '\\fs45', 'over-long compact title shrinks to stay on one line')
+h.contains(long_compact, '\\q2', 'compact title disables libass auto wrapping')
 h.not_contains(long_compact, 'ignored description', 'compact ignores description text')
 
 local normal_compact = guide.render_compact({
@@ -116,9 +119,8 @@ local bottom_long = guide.render_compact({
       day_key = '20240101',
    },
 }, bottom_cfg, {w = 1920, h = 1080}, '202401011030', {channel = 'Kanal', msgs = en})
-h.contains(bottom_long, '\\an9\\pos(1884,932)', 'bottom compact two-line title anchors above corner')
-h.contains(bottom_long, '\\an9\\pos(1884,988)', 'bottom compact second title line stays on grid')
-h.contains(bottom_long, '\\an7\\pos(36,943)', 'bottom compact info aligns with first title line')
+h.contains(bottom_long, '\\an9\\pos(1884,954)', 'stacked bottom title sits above the info line')
+h.contains(bottom_long, '\\an9\\pos(1884,1010)', 'stacked bottom info line sits on the corner grid')
 
 local compact_sanitized = guide.render_compact({
    current = {
@@ -144,6 +146,55 @@ local compact_big = guide.render_compact(sched, big_cfg, {w = 1920, h = 1080}, n
 h.contains(compact_big, '\\fs90', 'font_size scales compact title')
 h.contains(compact_big, '\\fs54', 'font_size scales compact info')
 h.contains(compact_big, '\\an7\\pos(72,72)', 'font_size scales compact corner position')
+
+-- Measured text width decides layout; compact border is 2 px ------------------
+h.contains(compact, '\\bord2', 'compact text uses a 2 px border at 1080p')
+local function titled(title)
+   return {current = {title = title, desc = '', start_time = '10:00', stop_time = '11:00'}}
+end
+local function measure_per_char(factor)
+   return function(text, size)
+      return select(2, text:gsub('[^\128-\191]', '')) * size * factor
+   end
+end
+local wide_title = string.rep('W', 50)
+local function render_measured(factor)
+   return guide.render_compact(titled(wide_title), config, {w = 1920, h = 1080}, now_str,
+      {channel = 'Kanal', msgs = en, measure = measure_per_char(factor)})
+end
+local narrow = render_measured(0.4)
+h.contains(narrow, '\\an9\\pos(1676,47)', 'narrow text keeps info beside the title')
+h.contains(narrow, '\\fs45', 'narrow text keeps the title size')
+local stacked = render_measured(0.7)
+h.contains(stacked, '\\an7\\pos(36,92)', 'title too wide for one row pushes info underneath')
+h.contains(stacked, '\\fs45', 'title keeps its size when the full row is enough')
+local shrunk = render_measured(1.0)
+h.contains(shrunk, wide_title, 'very wide title stays complete')
+h.contains(shrunk, '\\fs32', 'very wide title shrinks to the available width')
+
+-- Channel browsing footer and key help panel ----------------------------------
+local browse_opts = {viewport = {w = 1920, h = 1080}, channel = 'Kanal', msgs = de,
+                     now_str = now_str, can_browse = true}
+local browse_full = guide.render(sched, config, browse_opts)
+h.contains(browse_full, '←/→ Sender', 'footer offers channel browsing')
+h.not_contains(browse_full, 'umschalten', 'footer hides switch hint on the live channel')
+browse_opts.browsing = true
+local browsed = guide.render(sched, config, browse_opts)
+h.contains(browsed, 'ENTER umschalten', 'footer offers switching while browsing')
+h.contains(browsed, 'HOME zurück', 'footer offers jumping back while browsing')
+h.not_contains(guide.render(sched, config, {viewport = {w = 1920, h = 1080}, msgs = de,
+   now_str = now_str}), '←/→', 'single channel has no browse hint')
+
+local help = guide.render_help(config, {viewport = {w = 1920, h = 1080}, msgs = de})
+for _, needle in ipairs({'Tastenbelegung', 'TAB', 'Programmübersicht', 'F5', 'F6', 'F1',
+                         '←/→', 'ENTER', 'HOME', 'Bild↑/Bild↓', '↑/↓', 'Mausrad'}) do
+   h.contains(help, needle, 'help panel lists ' .. needle)
+end
+local no_f6 = {}
+for k, v in pairs(config) do no_f6[k] = v end
+no_f6.key_preload_epg = false
+h.not_contains(guide.render_help(no_f6, {viewport = {w = 1920, h = 1080}, msgs = de}), 'F6',
+               'help panel skips disabled keys')
 
 -- Improved full EPG overview ---------------------------------------------------
 local function make_full_schedule(n_today, n_tomorrow)
@@ -210,6 +261,37 @@ h.contains(full, '↑/↓ or Wheel scroll', 'footer shows page key hint')
 h.contains(full, 'c now', 'footer shows compact key hint')
 h.contains(full, 'esc close', 'footer shows close hint')
 h.contains(full, '1/1', 'footer page indicator')
+
+-- Titles in the full guide are written out, scaled only when wider than the column
+local title_sched = make_full_schedule(1, 0)
+local hero_title = string.rep('Hero Titel ', 8) .. 'Ende'
+local row_title = string.rep('Zeilen Titel ', 8) .. 'Ende'
+title_sched.current.title = hero_title
+title_sched.upcoming[1].title = row_title
+local function render_titles(factor)
+   return guide.render(title_sched, config, {viewport = {w = 1920, h = 1080}, msgs = en,
+      now_str = now_str, measure = factor and measure_per_char(factor)})
+end
+local roomy = render_titles(0.3)
+h.contains(roomy, hero_title, 'long hero title written out in full')
+h.contains(roomy, row_title, 'long upcoming title written out in full')
+h.contains(roomy, '\\fs51', 'fitting hero title keeps its size')
+h.contains(roomy, '\\fs36', 'fitting upcoming title keeps its size')
+local tight = render_titles(0.8)
+h.contains(tight, hero_title, 'too wide hero title stays complete')
+h.contains(tight, row_title, 'too wide upcoming title stays complete')
+h.not_contains(tight, '\\fs51', 'too wide hero title shrinks')
+h.not_contains(tight, '\\fs36', 'too wide upcoming title shrinks')
+h.contains(render_titles(nil), hero_title, 'estimated width keeps the title complete')
+
+-- A channel without EPG data: placeholder header without times
+local empty_sched = {today_key = '20240101', tomorrow_key = '20240102', upcoming = {},
+   current = {title = 'No TV program', desc = '', day_key = '20240101', placeholder = true}}
+local empty_ok, empty_full = pcall(guide.render, empty_sched, config,
+   {viewport = {w = 1920, h = 1080}, channel = 'Leer', msgs = en, now_str = now_str, can_browse = true})
+h.ok(empty_ok, 'placeholder schedule renders: ' .. tostring(empty_full))
+h.contains(tostring(empty_full), 'No TV program', 'placeholder shows the message')
+h.not_contains(tostring(empty_full), 'left', 'placeholder has no remaining time')
 
 -- Multi-line descriptions use the fixed shared line height
 local long_desc = string.rep('Wort ', 80)

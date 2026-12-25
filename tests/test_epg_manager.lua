@@ -102,7 +102,14 @@ h.eq(manager:time_shift(), 2, 'tvg-shift parsed')
 local variants = manager:search_variants('Channel One', 'http://stream.example/1')
 h.eq(variants[1], 'ch1', 'search variant by tvg-id')
 h.eq(variants[2], 'Channel One', 'search variant by title')
-h.eq(variants[3], 'Channel One', 'search variant by stream URL')
+h.eq(variants[3], nil, 'keys found by title and stream URL are listed once')
+-- Media title unknown to the playlist: the stream URL still finds the channel
+local by_url = {}
+for i, v in ipairs(manager:search_variants('Some Stream Metadata', 'http://stream.example/1')) do
+   by_url[i] = v
+end
+h.eq(by_url[2], 'ch1', 'URL fallback resolves the tvg-id')
+h.eq(by_url[3], 'Channel One', 'URL fallback resolves the channel name')
 h.eq(loads, 1, 'repeat ensure with same path does not reload')
 sync = manager:ensure_playlist('/tmp/pl.m3u', false)
 h.eq(sync, true, 'cached playlist remains ready')

@@ -190,9 +190,9 @@ end
 local function text_event(x, y, size, color, border, body, opts)
     opts = opts or {}
     return string.format(
-        '{\\an%d\\pos(%d,%d)\\bord%d\\shad0\\b%d\\fs%d\\1c&H%s&\\3c&H%s&}%s',
-        opts.anchor or 7, x, y, opts.border_size or 1,
-        opts.bold and 1 or 0, size, color, border, body)
+        '{\\an%d\\pos(%d,%d)%s\\bord%d\\shad0\\b%d\\fs%d\\1c&H%s&\\3c&H%s&}%s',
+        opts.anchor or 7, x, y, opts.no_wrap and '\\q2' or '',
+        opts.border_size or 1, opts.bold and 1 or 0, size, color, border, body)
 end
 
 local function meta_event(x, y, size, border, label, label_color,
@@ -204,6 +204,26 @@ local function meta_event(x, y, size, border, label, label_color,
         '{\\an%d\\pos(%d,%d)\\bord%d\\shad0\\b1\\fs%d\\1c&H%s&\\3c&H%s&}%s',
         opts.anchor or 7, x, y, opts.border_size or 1, size,
         rest_color, border, body)
+end
+
+-- Width of one line in pixels: measured by libass through opts.measure, else
+-- estimated from the character count.
+local function text_width(opts, text, size, bold, border, ratio)
+    local measured = opts.measure and opts.measure(text, size, bold, border)
+    return measured or utf8_len(text) * size * ratio
+end
+
+-- Largest font size up to size at which width(text, size) fits max_w.
+local function fit_size(width, text, size, max_w)
+    local w = width(text, size)
+    for _ = 1, 4 do
+        if w <= max_w or size <= 1 then
+            break
+        end
+        size = math.max(1, math.floor(size * max_w / w))
+        w = width(text, size)
+    end
+    return size
 end
 
 local function entry_height(metrics, desc_lines, title_line_height, desc_line_height)
@@ -228,7 +248,7 @@ local function build_items(schedule, metrics, msgs, show_desc)
             last_day = e.day_key
         end
         entry_no = entry_no + 1
-        local title_line = M.wrap_text(e.title, metrics.max_up_title_chars, 1)[1] or ''
+        local title_line = M.sanitize(e.title)
         local desc_lines = {}
         if show_desc then
             desc_lines = M.wrap_text(e.desc, metrics.max_up_desc_chars, 2)
@@ -282,8 +302,11 @@ local function paginate(items, metrics)
     return pages
 end
 
--- Compact overlay: text-only single-row header, no background panel or
--- accent bar. Large accent title left; channel and time range right.
+-- Compact overlay: text only, no background panel or accent bar. The title is
+-- always written out in full on one line: channel and time range sit beside
+-- it, move underneath when the row is too narrow, and only a title wider than
+-- the whole row is scaled down. opts.measure(text, size, bold, border) returns
+-- the rendered width in pixels; without it the width is estimated.
 function M.render_compact(schedule, config, viewport, now_str, opts)
     local cur = schedule and schedule.current
     if not cur then
@@ -324,38 +347,57 @@ function M.render_compact(schedule, config, viewport, now_str, opts)
         info_text = channel
     end
     local inner_w = math.max(1, right_edge - cm)
-    local info_ratio = fonts.compact_info * (m.meta_char_ratio or 0.62)
+    local border_px = m.compact_border_w
+    local function width(text, size, bold)
+        return text_width(opts, text, size, bold, border_px,
+            bold and m.compact_title_char_ratio or m.meta_char_ratio)
+    end
+
+    local info_ratio = fonts.compact_info * m.meta_char_ratio
     local info_max = math.max(1, math.floor(inner_w / info_ratio))
     local info_line = M.wrap_text(info_text, info_max, 1)[1] or ''
-    local info_w = round(utf8_len(info_line) * info_ratio)
-    local title_avail = math.max(1, inner_w - math.min(info_w, inner_w) - m.gap)
-    local compact_title_ratio = m.compact_title_char_ratio or 0.58
-    local title_max = math.max(1,
-        math.floor(title_avail / (fonts.compact_title * compact_title_ratio)))
-    local title_lines = M.wrap_text(cur.title, title_max, 2)
+    local info_w = info_line ~= ''
+        and math.min(width(info_line, fonts.compact_info, false), inner_w) or 0
+
+    local title = M.sanitize(cur.title)
+    local title_size = fonts.compact_title
+    local title_w = width(title, title_size, true)
+    local stacked = info_line ~= '' and title_w > inner_w - info_w - m.gap
+    title_size = fit_size(function(t, size) return width(t, size, true) end,
+        title, title_size, inner_w)
 
     local chapter_line = nil
     if cur.chapter_title and config.video_chapters ~= false then
-        chapter_line = M.wrap_text(cur.chapter_title, title_max, 1)[1]
+        local chapter_max = math.max(1, math.floor((inner_w - info_w - m.gap)
+            / (fonts.compact_title * m.compact_title_char_ratio)))
+        chapter_line = M.wrap_text(cur.chapter_title, chapter_max, 1)[1]
     end
 
     local line_title = m.compact_title_line
     local line_info = m.compact_info_line
-    local block_h = math.max(#title_lines * line_title, line_info)
+    local block_h = math.max(line_title, line_info)
+    local chapter_dy = line_title + m.gap
+    if stacked then
+        chapter_dy = line_title + line_info
+        block_h = line_title + line_info
+    end
     if chapter_line then
-        block_h = math.max(block_h,
-            #title_lines * line_title + m.gap + line_info)
+        block_h = math.max(block_h, chapter_dy + line_info)
     end
     local py = pos.bottom and (h - cm - block_h) or cm
     if py < 0 then py = 0 end
-    local info_y = py + round((line_title - line_info) / 2)
-    if info_y < py then info_y = py end
 
     -- Mirror columns for right-side presets; both stay inside the corner.
     local title_x = pos.right and right_edge or cm
     local title_anchor = pos.right and 9 or 7
-    local info_x = pos.right and cm or right_edge
-    local info_anchor = pos.right and 7 or 9
+    local info_x, info_anchor, info_y
+    if stacked then
+        info_x, info_anchor, info_y = title_x, title_anchor, py + line_title
+    else
+        info_x = pos.right and cm or right_edge
+        info_anchor = pos.right and 7 or 9
+        info_y = math.max(py, py + round((line_title - line_info) / 2))
+    end
 
     local events = {}
     local function add(ev)
@@ -364,18 +406,17 @@ function M.render_compact(schedule, config, viewport, now_str, opts)
         end
     end
 
-    for i, line in ipairs(title_lines) do
-        add(text_event(title_x, py + (i - 1) * line_title, fonts.compact_title,
-            title_color, border, line,
-            {anchor = title_anchor, bold = true, border_size = m.border_w}))
+    if title ~= '' then
+        add(text_event(title_x, py, title_size, title_color, border, title,
+            {anchor = title_anchor, bold = true, border_size = border_px,
+             no_wrap = true}))
     end
     add(text_event(info_x, info_y, fonts.compact_info, info_color, border, info_line,
-        {anchor = info_anchor, bold = false, border_size = m.border_w}))
+        {anchor = info_anchor, bold = false, border_size = border_px}))
     if chapter_line then
-        add(text_event(title_x,
-            py + #title_lines * line_title + m.gap,
+        add(text_event(title_x, py + chapter_dy,
             fonts.compact_info, info_color, border, chapter_line,
-            {anchor = title_anchor, bold = false, border_size = m.border_w}))
+            {anchor = title_anchor, bold = false, border_size = border_px}))
     end
     return table.concat(events, '\n')
 end
@@ -533,8 +574,94 @@ function M.render_video_detail(video, config, opts)
     return table.concat(events, '\n')
 end
 
+local function key_label(k, msgs)
+    local labels = {UP = '↑', DOWN = '↓', LEFT = '←', RIGHT = '→',
+        PGUP = msgs.key_page_up or 'PgUp', PGDWN = msgs.key_page_down or 'PgDn'}
+    return labels[k] or k
+end
+
+-- Key help panel listing the active bindings; disabled keys are skipped.
+-- opts = { viewport={w,h}, msgs=... }
+function M.render_help(config, opts)
+    opts = opts or {}
+    local viewport = opts.viewport or {}
+    local w = viewport.w or 1920
+    local h = viewport.h or 1080
+    if w <= 0 then w = 1920 end
+    if h <= 0 then h = 1080 end
+    local msgs = opts.msgs or {}
+    local m = layout.metrics(config, w, h)
+    local fonts = m.fonts
+    local border = config.border_color or '000000'
+    local title_color = config.title_color or 'FFFFFF'
+    local text_color = config.upcoming_color or 'FFFFFF'
+
+    local function keys(...)
+        local labels = {}
+        for i = 1, select('#', ...) do
+            local k = config[(select(i, ...))]
+            if k and k ~= '' then
+                labels[#labels + 1] = key_label(k, msgs)
+            end
+        end
+        return table.concat(labels, '/')
+    end
+    local rows = {}
+    local function row(label, description)
+        if label ~= '' then
+            rows[#rows + 1] = {label, description or ''}
+        end
+    end
+    row(keys('key_guide_toggle'), msgs.help_guide)
+    row(keys('key_show_now'), msgs.help_now)
+    row(keys('key_update_epg'), msgs.help_update)
+    row(keys('key_preload_epg'), msgs.help_preload)
+    row(keys('key_help'), msgs.help_help)
+    row(keys('key_close_program'), msgs.help_close)
+    rows[#rows + 1] = {msgs.help_in_guide or '', heading = true}
+    row(keys('key_page_prev', 'key_page_next'), msgs.help_page)
+    if keys('key_wheel_prev', 'key_wheel_next') ~= '' then
+        row(msgs.hint_wheel or 'Wheel', msgs.help_page)
+    end
+    row(keys('key_jump_prev', 'key_jump_next'), msgs.help_jump)
+    row(keys('key_channel_prev', 'key_channel_next'), msgs.help_channel)
+    row(keys('key_channel_play'), msgs.help_play)
+    row(keys('key_guide_home'), msgs.help_home)
+
+    local top = m.hero_y
+    local row_h = m.day_line + m.row_gap
+    local panel_h = m.pad_y + m.title_line + m.gap + #rows * row_h + m.pad_y
+    local events = {}
+    local function add(ev)
+        if ev and ev ~= '' then
+            events[#events + 1] = ev
+        end
+    end
+    add(rect_event(m.margin, top, m.hero_right, top + panel_h,
+        config.background_color or '000000', '30'))
+    add(rect_event(m.margin, top, m.margin + m.accent_w, top + panel_h,
+        title_color, '00'))
+    add(text_event(m.text_x, top + m.pad_y, fonts.title, title_color, border,
+        msgs.help_title or 'Key bindings',
+        {bold = true, border_size = m.border_w}))
+    local y = top + m.pad_y + m.title_line + m.gap
+    for _, r in ipairs(rows) do
+        if r.heading then
+            add(text_event(m.text_x, y, fonts.day, title_color, border, r[1],
+                {bold = true, border_size = m.border_w}))
+        else
+            add(text_event(m.text_x, y, fonts.body, title_color, border, r[1],
+                {bold = true, border_size = m.border_w}))
+            add(text_event(m.content_x, y, fonts.body, text_color, border, r[2],
+                {bold = false, border_size = m.border_w}))
+        end
+        y = y + row_h
+    end
+    return table.concat(events, '\n')
+end
+
 -- opts = { viewport={w,h}, page=1, channel='', now_str=..., msgs=...,
---          show_descriptions=true }
+--          show_descriptions=true, can_browse=false, browsing=false }
 -- Returns ass_text (newline-separated ASS events), page_count.
 function M.render(schedule, config, opts)
     if not schedule or not schedule.current then
@@ -558,7 +685,14 @@ function M.render(schedule, config, opts)
     local upcoming_color = config.upcoming_color or 'FFFFFF'
 
     local now_label = msgs.now_label or 'NOW'
-    local cur_title_lines = M.wrap_text(cur.title, metrics.max_hero_title_chars, 1)
+    local function title_fit(text, size, max_w)
+        return fit_size(function(t, s)
+            return text_width(opts, t, s, true, metrics.border_w,
+                metrics.title_char_ratio)
+        end, text, size, max_w)
+    end
+    local cur_title = M.sanitize(cur.title)
+    local cur_title_lines = cur_title ~= '' and {cur_title} or {}
     local cur_desc_lines = {}
     if show_desc then
         cur_desc_lines = M.wrap_text(cur.desc, metrics.max_hero_desc_chars, 2)
@@ -597,9 +731,12 @@ function M.render(schedule, config, opts)
     end
     local hero_day_key = cur.day_key or schedule.today_key
     left_rest[#left_rest + 1] = day_heading(hero_day_key, schedule, msgs)
-    local remaining = remaining_text(cur, now_str, msgs)
-    local right_meta = cur.start_time .. '–' .. cur.stop_time
-        .. '  ·  ' .. remaining
+    -- A channel without EPG data has a placeholder entry without times.
+    local right_meta = ''
+    if not cur.placeholder then
+        right_meta = cur.start_time .. '–' .. cur.stop_time
+            .. '  ·  ' .. remaining_text(cur, now_str, msgs)
+    end
     local meta_ratio = metrics.meta_font * (metrics.meta_char_ratio or 0.62)
     -- Truncate the left text to the hero width minus the right meta text.
     local right_measured = utf8_len(right_meta) * meta_ratio
@@ -614,15 +751,18 @@ function M.render(schedule, config, opts)
     add(meta_event(metrics.hero_text_x, meta_y, metrics.meta_font, border,
         now_label, title_color, upcoming_color, prefix .. rest_text,
         {border_size = metrics.border_w}))
-    add(text_event(metrics.hero_right - metrics.pad_x, meta_y, metrics.meta_font,
-        title_color, border, right_meta,
-        {anchor = 9, bold = true, border_size = metrics.border_w}))
+    if right_meta ~= '' then
+        add(text_event(metrics.hero_right - metrics.pad_x, meta_y,
+            metrics.meta_font, title_color, border, right_meta,
+            {anchor = 9, bold = true, border_size = metrics.border_w}))
+    end
 
     local title_y = meta_y + metrics.meta_line + metrics.hero_gap
     for i, line in ipairs(cur_title_lines) do
         add(text_event(metrics.hero_text_x, title_y + (i - 1) * metrics.title_line,
-            fonts.title, title_color, border, line,
-            {bold = true, border_size = metrics.border_w}))
+            title_fit(line, fonts.title, metrics.hero_content_w),
+            title_color, border, line,
+            {bold = true, border_size = metrics.border_w, no_wrap = true}))
     end
     if #cur_desc_lines > 0 then
         local desc_y = title_y + #cur_title_lines * metrics.title_line
@@ -660,9 +800,9 @@ function M.render(schedule, config, opts)
                 utf8_sub(row_time, metrics.max_time_chars),
                 {bold = true, border_size = metrics.border_w}))
             add(text_event(metrics.content_x, y + metrics.pad_y,
-                fonts.up_title, upcoming_color,
-                border, item.title_line,
-                {bold = true, border_size = metrics.border_w}))
+                title_fit(item.title_line, fonts.up_title, metrics.content_w),
+                upcoming_color, border, item.title_line,
+                {bold = true, border_size = metrics.border_w, no_wrap = true}))
             if #item.desc_lines > 0 then
                 local desc_y = y + metrics.pad_y + metrics.up_title_line
                     + metrics.desc_gap
@@ -679,24 +819,35 @@ function M.render(schedule, config, opts)
     end
 
     -- Footer: key hints left, page indicator right
-    local function key_label(k)
-        local arrows = {UP = '↑', DOWN = '↓', LEFT = '←', RIGHT = '→'}
-        return arrows[k] or k
-    end
     local k_prev = config.key_page_prev or 'UP'
     local k_next = config.key_page_next or 'DOWN'
     local k_now = config.key_show_now or 'c'
     local k_close = config.key_close_program or 'esc'
-    local scroll_keys = key_label(k_prev) .. '/' .. key_label(k_next)
+    local scroll_keys = key_label(k_prev, msgs) .. '/' .. key_label(k_next, msgs)
     if config.key_wheel_prev and config.key_wheel_prev ~= ''
        and config.key_wheel_next and config.key_wheel_next ~= '' then
         scroll_keys = scroll_keys .. ' ' .. (msgs.hint_or or 'or') .. ' '
             .. (msgs.hint_wheel or 'Wheel')
     end
-    local hint = string.format('%s %s   ·   %s %s   ·   %s %s',
-        scroll_keys, msgs.hint_scroll or 'scroll',
-        k_now, msgs.hint_now or 'now',
-        k_close, msgs.hint_close or 'close')
+    local hints = {scroll_keys .. ' ' .. (msgs.hint_scroll or 'scroll')}
+    if opts.can_browse and config.key_channel_prev and config.key_channel_next then
+        hints[#hints + 1] = key_label(config.key_channel_prev, msgs) .. '/'
+            .. key_label(config.key_channel_next, msgs) .. ' '
+            .. (msgs.hint_channel or 'channel')
+    end
+    if opts.browsing then
+        if config.key_channel_play then
+            hints[#hints + 1] = key_label(config.key_channel_play, msgs) .. ' '
+                .. (msgs.hint_play or 'switch')
+        end
+        if config.key_guide_home then
+            hints[#hints + 1] = key_label(config.key_guide_home, msgs) .. ' '
+                .. (msgs.hint_home or 'back')
+        end
+    end
+    hints[#hints + 1] = k_now .. ' ' .. (msgs.hint_now or 'now')
+    hints[#hints + 1] = k_close .. ' ' .. (msgs.hint_close or 'close')
+    local hint = table.concat(hints, '   ·   ')
     add(text_event(metrics.text_x, metrics.footer_y, fonts.footer,
         config.upcoming_description_color or 'BFBFBF', border, hint,
         {anchor = 1, bold = false, border_size = metrics.border_w}))

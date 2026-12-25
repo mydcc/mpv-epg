@@ -12,14 +12,18 @@ full schedule including upcoming programmes is available on demand by key.
 
 - Compact "now playing" overlay on channel switch (`auto_show_mode = 4`):
   text only without background panel or accent bar: large accent programme
-  title left, channel and time range right (`SAT.1 · 22:25–00:45`), plus a
+  title left, always written out in full on one line, channel and time range
+  right (`SAT.1 · 22:25–00:45`), plus a
   compact top OSD progress bar and clock; no description, percentage or
   remaining time. Corner (top/bottom, left/right) configurable.
+- Channel browsing inside the guide: `←` / `→` show another channel's
+  programme while the current one keeps playing, `ENTER` switches to it.
 - Normal videos and streams outside M3U playlists: compact overlay (title,
   uploader/artist or host, position/duration or `LIVE`, current chapter) with
   a top progress bar including chapter ticks; `TAB` opens a detail view with
   truncated description and chapter list.
-- Full guide with descriptions for today and tomorrow: one `JETZT` hero
+- Full guide with descriptions for today and tomorrow (titles written out in
+  full; the guide also opens on channels without EPG data): one `JETZT` hero
   header (channel, date, time range, remaining time, large accent title,
   two-line description), paged programme rows with time column, title and
   two-line description, day separators, alternating bands, footer key hints
@@ -83,15 +87,20 @@ mpv --hwdec https://example.com/iptv.m3u
 |-------|--------|
 | `TAB` | Toggle the full guide on/off (stays open until `TAB` or `esc`) |
 | `↑` / `↓` or mouse wheel `WHEEL_UP` / `WHEEL_DOWN` | Previous / next guide page – active only while the full guide is open |
+| `PgUp` / `PgDn` | Skip five guide pages – guide only |
+| `←` / `→` | Show the previous / next channel's programme without switching; channels without EPG data are skipped – guide only |
+| `ENTER` | Switch to the shown channel – guide only |
+| `HOME` | Back to the playing channel – guide only |
 | `c`   | Show the compact now-playing overlay on demand (auto-closes) |
 | `F5`  | Reload M3U metadata and force a background EPG update for the current playlist |
 | `F6`  | Preload all EPG caches and look up the current channel in any of them |
-| `F1`  | Show the active key bindings as an mpv OSD message |
+| `F1`  | Show / hide the key binding panel |
 | `esc` | Close the overlay |
 
-Paging arrows and mouse wheel are bound through a modal mpv input section that
-is enabled only while the full guide is visible. With the guide closed, arrow
-keys keep mpv's seek behavior and the mouse wheel keeps volume control. No
+The guide-only keys and the mouse wheel are bound through a modal mpv input
+section that is enabled only while the full guide is visible. With the guide
+closed, arrow keys keep mpv's seek behavior and the mouse wheel keeps volume
+control. No
 legacy `h`/`y`/`n`/`k` bindings are registered; all keys are configurable in
 `config.lua`.
 
@@ -162,7 +171,9 @@ language follows the system locale by default (`language = 'auto'`); set it to
 `auto_show_mode = 4` (default) shows the current programme as a text-only
 overlay in the configured screen corner without background panel or accent
 bar: large accent title on the left, channel and time range on the right
-(`SAT.1 · 22:25–00:45`). Title and info keep the original compact presentation
+(`SAT.1 · 22:25–00:45`). The title is never wrapped or cut off: if it does not
+fit beside channel and time, those move underneath it, and only a title wider
+than the whole row is scaled down. Text and clock have a 2 px outline at 1080p. Title and info keep the original compact presentation
 sizes and corner margin (at 1080p: 45 px title, 27 px info, 36 px margin). A
 compact top OSD progress bar and clock are shown without the full-screen
 dimming background. Descriptions, percentages and remaining time are omitted.
@@ -309,6 +320,7 @@ environment variable.
 - `xmltv.lua` — XMLTV parser
 - `cache.lua` — cache save/load, index generation and slices
 - `program.lua` — extracts structured schedules from cached EPG data
+- `browse.lua` — channel browsing inside the guide
 - `video_info.lua` — builds compact/detail info for normal videos from mpv properties
 - `guide.lua` — renders the paged full guide and compact overlay in ASS
 - `layout.lua` — shared scaling: font sizes, margins, line heights, OSD geometry

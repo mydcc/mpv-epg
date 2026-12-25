@@ -100,6 +100,7 @@ local overlay = {data = '', removed = 0, updated = 0}
 function overlay:remove() self.removed = self.removed + 1 end
 function overlay:update() self.updated = self.updated + 1 end
 
+local overlays_created = 0
 local keybindings = {}
 local handlers = {}
 local timers = {}
@@ -168,7 +169,15 @@ local mp_stub = {
       osd_ass_calls[#osd_ass_calls + 1] = {w = w, h = h, text = text}
    end,
    create_osd_overlay = function()
-      return overlay
+      overlays_created = overlays_created + 1
+      if overlays_created == 1 then return overlay end
+      local measure = {data = ''}
+      function measure:update()
+         local size = tonumber(self.data:match('\\fs(%d+)')) or 0
+         local text = self.data:match('}(.*)$') or ''
+         return {x0 = 0, x1 = math.min(self.res_x, #text * size * 0.5)}
+      end
+      return measure
    end,
    add_key_binding = function(key, cb)
       keybindings[key] = cb
@@ -431,13 +440,72 @@ h.eq(page_section_enabled(), true, 'page section enabled after TAB post auto-clo
 keybindings['TAB']()
 h.eq(page_section_enabled(), false, 'page section disabled after TAB close')
 
--- Help key shows configured keys via mpv OSD
+-- Help key toggles a key panel that stays until closed
 keybindings['F1']()
-h.ok(#osd_messages == 1, 'help key sends one OSD message')
-h.contains(osd_messages[1].text, 'mpv-epg:', 'help text has prefix')
-h.contains(osd_messages[1].text, 'guide', 'help text lists guide key')
-h.contains(osd_messages[1].text, 'now', 'help text lists now key')
-h.contains(osd_messages[1].text, 'update', 'help text lists update key')
+h.contains(overlay.data, 'Key bindings', 'help panel title shown')
+h.contains(overlay.data, 'TAB', 'help panel lists guide key')
+h.contains(overlay.data, 'ENTER', 'help panel lists switch key')
+h.eq(#osd_messages, 0, 'help no longer uses the short OSD message')
+local removed_before_help = overlay.removed
+keybindings['F1']()
+h.eq(overlay.removed, removed_before_help + 1, 'F1 closes the help panel')
+keybindings['F1']()
+keybindings['TAB']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'TAB replaces help with the guide')
+keybindings['TAB']()
+
+-- Browse other channels inside the guide without switching
+h.eq(section_defined_with('LEFT script-message mpv-epg-channel-prev'), true, 'LEFT bound modally')
+h.eq(section_defined_with('RIGHT script-message mpv-epg-channel-next'), true, 'RIGHT bound modally')
+h.eq(section_defined_with('ENTER script-message mpv-epg-channel-play'), true, 'ENTER bound modally')
+h.eq(section_defined_with('HOME script-message mpv-epg-guide-home'), true, 'HOME bound modally')
+h.eq(section_defined_with('PGUP script-message mpv-epg-jump-prev'), true, 'PGUP bound modally')
+h.eq(section_defined_with('PGDWN script-message mpv-epg-jump-next'), true, 'PGDWN bound modally')
+local function press(name)
+   local cb = script_messages['mpv-epg-' .. name]
+   h.ok(cb ~= nil, name .. ' message registered')
+   if cb then cb() end
+end
+local function play_commands()
+   local found = {}
+   for _, cmd in ipairs(commands) do
+      if cmd[1] == 'playlist-play-index' then found[#found + 1] = cmd[2] end
+   end
+   return found
+end
+-- A third entry without EPG data must be skipped while browsing
+state.playlist[3] = {filename = 'http://stream.example/ch3', title = 'No Guide Channel'}
+state.playlist_count = 3
+keybindings['TAB']()
+h.contains(overlay.data, '←/→ channel', 'guide footer offers browsing')
+press('channel-next')
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'next skips the channel without EPG and wraps')
+h.contains(overlay.data, 'ENTER switch', 'browsed channel offers switching')
+h.eq(#play_commands(), 0, 'browsing does not switch the channel')
+progress_timer.callback()
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'progress refresh keeps the browsed channel')
+local kf2 = io.open(kdeglobals_file, 'w')
+kf2:write('[General]\nAccentColor=0,255,0\n')
+kf2:close()
+theme_timer.callback()
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'theme repaint keeps the browsed channel')
+press('jump-next')
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'page jump stays on the browsed channel')
+press('guide-home')
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'HOME returns to the playing channel')
+press('channel-play')
+h.eq(#play_commands(), 0, 'ENTER on the playing channel does nothing')
+press('channel-prev')
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'previous shows channel 1')
+press('channel-play')
+h.eq(play_commands()[1], '0', 'ENTER switches to the browsed channel')
+keybindings['TAB']()
+keybindings['TAB']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'reopened guide starts on the playing channel')
+press('channel-next')
+keybindings['c']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'compact view always shows the playing channel')
+h.contains(overlay.data, 'Test Channel 2 · ', 'compact view names the playing channel')
 
 -- Background refresh for a new playlist without EPG cache:
 -- file-loaded must not run sync curl; async callback parses and shows EPG.
@@ -529,6 +597,36 @@ h.eq(osd_ass_calls[#osd_ass_calls].h, 900, 'no-EPG resize updates OSD height')
 osd_w, osd_h = 1920, 1080
 resize_timer.callback()
 h.contains(overlay.data, '{\\an8\\fs36\\b1\\1c&H', 'no-EPG message scales back')
+
+-- On a channel without EPG the guide still opens and browses the others
+state.playlist = {
+   {filename = 'http://stream.example/ch10', title = 'Channel Ten', current = true},
+   {filename = 'http://stream.example/ch9', title = 'Channel Nine'},
+}
+state.playlist_count = 2
+keybindings['TAB']()
+h.contains(overlay.data, 'NOW', 'guide opens on a channel without EPG')
+h.contains(overlay.data, 'No TV program for this channel', 'guide says there is no programme')
+h.contains(overlay.data, '←/→ channel', 'guide without EPG offers browsing')
+h.eq(page_section_enabled(), true, 'guide keys active without EPG')
+progress_timer.callback()
+h.contains(overlay.data, 'No TV program for this channel', 'refresh keeps the empty guide')
+press('channel-next')
+h.contains(overlay.data, 'Channel Nine Current Show', 'browsing from a channel without EPG')
+progress_timer.callback()
+h.contains(overlay.data, 'Channel Nine Current Show', 'refresh keeps browsed channel from empty guide')
+press('guide-home')
+h.contains(overlay.data, 'No TV program for this channel', 'HOME returns to the empty guide')
+press('channel-prev')
+local plays_before = #play_commands()
+press('channel-play')
+h.eq(play_commands()[plays_before + 1], '1', 'ENTER switches from a channel without EPG')
+keybindings['TAB']()
+h.eq(page_section_enabled(), false, 'TAB closes the empty guide')
+keybindings['c']()
+h.not_contains(overlay.data, 'NOW', 'compact view without EPG stays a short message')
+h.contains(overlay.data, 'No TV program for this channel', 'compact view still reports missing EPG')
+keybindings['esc']()
 
 -- Normal video (no M3U playlist): compact view, TAB detail, live updates
 state.playlist_path = 'https://www.youtube.com/watch?v=abc'

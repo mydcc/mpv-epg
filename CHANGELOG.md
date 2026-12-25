@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Channel browsing inside the guide: `←`/`→` show other channels' programmes without switching, `ENTER` switches, `HOME` returns to the playing channel, `PgUp`/`PgDn` skip five pages. New config keys `key_channel_prev`, `key_channel_next`, `key_channel_play`, `key_guide_home`, `key_jump_prev`, `key_jump_next`.
+- Compact overlay: the title is always written out in full on one line (width measured by libass); channel and time range move underneath when needed. Outline of text and clock is now 2 px at 1080p.
+- Full guide: programme titles are no longer cut off; the guide also opens on a channel without EPG data so other channels stay reachable.
+- Fixed channel lookup: the stream URL now finds the channel when the media title is unknown, also with CRLF playlists.
+- `F1` shows a localized key binding panel that stays open until `F1` or `esc`, replacing the five-second one-line message.
 - Normal videos and streams (items outside an M3U playlist, e.g. YouTube via `ytdl_hook`): compact overlay with title, source, position/duration or `LIVE` and current chapter, top progress bar with chapter ticks, and a `TAB` detail view with truncated description and chapter list. New config keys `video_enabled`, `video_chapters`, `video_description_lines`; EPG behaviour for M3U playlists is unchanged.
 - Non-blocking EPG loading and stale-while-revalidate refresh: playlist metadata is read once per playlist (no re-read/re-download on channel switch); cached EPG is shown immediately; missing or stale caches are downloaded, unpacked and parsed asynchronously in the background; cache and index are replaced atomically only after a successful update. `auto_cache_refresh` now defaults to `true`.
 - Manual `F5` reloads M3U metadata and forces a background update while keeping the old guide visible; remote M3U playlists are fetched asynchronously.

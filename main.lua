@@ -49,6 +49,7 @@ local osd        = require 'osd'
 local logos      = require 'logos'
 local updater    = require 'updater'
 local epg_manager = require 'epg_manager'
+local browse     = require 'browse'
 local SLAXML     = require 'vendor.slaxml'
 
 -- XDG portal accent-color lookup (used before KDE file fallback)
@@ -76,7 +77,7 @@ local function log_notify(msg)
    mp_msg.info('mpv-epg: ', msg or '???')
 end
 
--- Modal input section: arrow/wheel paging only while the full guide is open.
+-- Modal input section: paging and channel browsing only while the guide is open.
 local PAGE_SECTION = 'mpv-epg-guide-page'
 local page_section_lines = {}
 local page_section_enabled = false
@@ -89,6 +90,12 @@ add_page_key(config.key_page_prev, 'mpv-epg-page-prev')
 add_page_key(config.key_page_next, 'mpv-epg-page-next')
 add_page_key(config.key_wheel_prev, 'mpv-epg-page-prev')
 add_page_key(config.key_wheel_next, 'mpv-epg-page-next')
+add_page_key(config.key_channel_prev, 'mpv-epg-channel-prev')
+add_page_key(config.key_channel_next, 'mpv-epg-channel-next')
+add_page_key(config.key_channel_play, 'mpv-epg-channel-play')
+add_page_key(config.key_guide_home, 'mpv-epg-guide-home')
+add_page_key(config.key_jump_prev, 'mpv-epg-jump-prev')
+add_page_key(config.key_jump_next, 'mpv-epg-jump-next')
 if #page_section_lines > 0 then
    mp.commandv('define-section', PAGE_SECTION,
       table.concat(page_section_lines, '\n'), 'force')
@@ -125,8 +132,10 @@ local curr_show_type = 'auto'
 local overlay_suppressed = false
 local curr_guide_page = 1
 local curr_guide_pages = 1
+local help_visible = false
 local epg
 local load_all_epg_cache
+local nav -- channel browsing inside the guide
 -------------------------------------------------------------------------------
 -- Force create directory for cache
 -- If Failed exit from script
@@ -217,9 +226,15 @@ local function progressBar()
          mode = curr_show_mode,
       })
    end
+   -- A channel without EPG data has no times: empty track, background, clock.
+   if not nav.schedule and curr_schedule and curr_schedule.current.placeholder then
+      return ui:progress_bar({percent = 0, mode = curr_show_mode})
+   end
+   -- While browsing, the bar belongs to the shown programme.
+   local shown = nav.schedule and nav.schedule.current
    return ui:progress_bar({
-      start = curr_program_start,
-      stop = curr_program_stop,
+      start = shown and shown.start_bound or curr_program_start,
+      stop = shown and shown.stop_bound or curr_program_stop,
       mode = curr_show_mode,
    })
 end
@@ -245,12 +260,31 @@ local function render_no_epg_message(w, h)
                          msg_text.no_have_tv_program)
 end
 
+local function measure_for(w, h)
+   return function(text, size, bold, border)
+      return ui:text_width(text, size, bold, border, w, h)
+   end
+end
+
+local function render_compact(schedule, channel, w, h)
+   return guide.render_compact(schedule, config, {w = w, h = h},
+      os.date('%Y%m%d%H%M'), {
+         channel = channel,
+         msgs = msg_text,
+         measure = measure_for(w, h),
+      })
+end
+
+local function render_help(w, h)
+   ov.data = guide.render_help(config, {viewport = {w = w, h = h}, msgs = msg_text})
+   update_overlay(w, h)
+end
+
 local function render_schedule_content(w, h)
    if curr_kind == 'video' then
       curr_video = fetch_video_info()
       if curr_show_mode == 4 then
-         ov.data = guide.render_compact({current = curr_video}, config,
-            {w = w, h = h}, os.date('%Y%m%d%H%M'), {channel = '', msgs = msg_text})
+         ov.data = render_compact({current = curr_video}, '', w, h)
       else
          ov.data = guide.render_video_detail(curr_video, config, {
             viewport = {w = w, h = h}, msgs = msg_text})
@@ -264,20 +298,21 @@ local function render_schedule_content(w, h)
    end
    local now_str = os.date('%Y%m%d%H%M')
    if curr_show_mode == 4 then
-      ov.data = guide.render_compact(curr_schedule, config, {w = w, h = h}, now_str, {
-         channel = mp.get_property('media-title') or '',
-         msgs = msg_text,
-      })
+      ov.data = render_compact(curr_schedule,
+         mp.get_property('media-title') or '', w, h)
       curr_guide_pages = 1
       curr_guide_page = 1
    else
-      local text, pages = guide.render(curr_schedule, config, {
+      local text, pages = guide.render(nav.schedule or curr_schedule, config, {
          viewport = {w = w, h = h},
          page = curr_guide_page,
-         channel = mp.get_property('media-title') or '',
+         channel = nav.title or mp.get_property('media-title') or '',
+         can_browse = (mp.get_property_native('playlist-count') or 0) > 1,
+         browsing = nav.schedule ~= nil,
          msgs = msg_text,
          now_str = now_str,
          show_descriptions = curr_show_mode ~= 3,
+         measure = measure_for(w, h),
       })
       curr_guide_pages = pages
       if curr_guide_page > pages then
@@ -290,25 +325,9 @@ local function render_schedule_content(w, h)
    end
 end
 
--- After preparing M3U and EPG data, find the channel programme and show it.
--- mode: 1/2 full guide, 3 light guide (no descriptions), 4 compact now playing
--- show_type: 'auto' or 'manual'
-local function show_epg(mode, show_type)
-  if not epg:ready() or not epg:is_m3u() then
-     return
-  end
-  if not epg.has_epg_url and config.ignore_noepg_m3u then
-     return
-  end
-  if timer then
-     timer:kill()
-     timer = nil
-  end
-  overlay_suppressed = false
+-- Schedule of the first search variant found in any EPG cache, or nil.
+local function resolve_schedule(search_variants)
   local data = nil
-  local search_variants = epg:search_variants(
-     mp.get_property('media-title'),
-     mp.get_property('stream-open-filename'))
   local prog_ctx = {
      config = config,
      tvg_shift = epg:time_shift(),
@@ -329,13 +348,11 @@ local function show_epg(mode, show_type)
                      local result = program.get_schedule(tvdata, channelID, prog_ctx)
                      if result then
                         data = result
-                        update_bounds(result)
                         break
                      end
                      result = program.get_schedule(aliase, channelID, prog_ctx)
                      if result then
                         data = result
-                        update_bounds(result)
                         break
                      end
                   end
@@ -356,7 +373,6 @@ local function show_epg(mode, show_type)
                local result = program.get_schedule(tvdata, channelID, prog_ctx)
                if result then
                   data = result
-                  update_bounds(result)
                   break
                end
            end
@@ -369,7 +385,6 @@ local function show_epg(mode, show_type)
                local result = program.get_schedule(tvdata, channelID, prog_ctx)
                if result then
                   data = result
-                  update_bounds(result)
                   break
                end
            end
@@ -379,6 +394,48 @@ local function show_epg(mode, show_type)
         end
      end
   end
+
+  return data
+end
+
+-- Stands in for a channel without EPG data so the guide can still open.
+local function placeholder_schedule()
+  local today = os.date('%Y%m%d')
+  return {
+     today_key = today,
+     upcoming = {},
+     current = {title = msg_text.no_have_tv_program, desc = '',
+                day_key = today, placeholder = true},
+  }
+end
+
+-- After preparing M3U and EPG data, find the channel programme and show it.
+-- mode: 1/2 full guide, 3 light guide (no descriptions), 4 compact now playing
+-- show_type: 'auto' or 'manual'
+local function show_epg(mode, show_type)
+  if not epg:ready() or not epg:is_m3u() then
+     return
+  end
+  if not epg.has_epg_url and config.ignore_noepg_m3u then
+     return
+  end
+  if timer then
+     timer:kill()
+     timer = nil
+  end
+  overlay_suppressed = false
+  help_visible = false
+  if mode == 4 then
+     nav:reset()
+  end
+  local data = resolve_schedule(epg:search_variants(
+     mp.get_property('media-title'),
+     mp.get_property('stream-open-filename')))
+  -- A requested guide opens anyway, so the other channels stay reachable.
+  if not data and mode ~= 4 and show_type == 'manual' then
+     data = placeholder_schedule()
+  end
+  update_bounds(data)
 
   local w, h = mp.get_osd_size()
   if not data then
@@ -393,6 +450,7 @@ local function show_epg(mode, show_type)
      no_epg_visible = true
      curr_program_start = 0
      curr_program_stop  = 0
+     nav:reset()
      set_page_keys_enabled(false)
   else
      curr_schedule = data
@@ -416,6 +474,7 @@ local function show_epg(mode, show_type)
          ov:remove()
          program_is_visible = false
          no_epg_visible = false
+         nav:reset()
          set_page_keys_enabled(false)
          mp.set_osd_ass(0, 0, '')
      end)
@@ -430,6 +489,8 @@ local function show_video(mode, show_type)
       timer = nil
    end
    overlay_suppressed = false
+   help_visible = false
+   nav:reset()
    curr_video = fetch_video_info()
    if not curr_video or curr_video.title == '' then
       curr_kind = nil
@@ -495,6 +556,7 @@ local function refresh_after_epg_update()
    if curr_kind == 'video' then
       return
    end
+   nav:refresh()
    if program_is_visible then
       local had_timer = timer
       show_epg(curr_show_mode, curr_show_type)
@@ -526,6 +588,12 @@ epg = epg_manager.new({
       if load_all_epg_cache then
          load_all_epg_cache()
       end
+   end,
+})
+nav = browse.new({
+   mp = mp,
+   resolve = function(title, url)
+      return resolve_schedule(epg:search_variants(title, url))
    end,
 })
 -------------------------------------------------------------------------------
@@ -567,6 +635,34 @@ end
 
 local function prev_programms()
    scroll_programm(-1)
+end
+-------------------------------------------------------------------------------
+-- Browse other channels while the guide stays open
+-------------------------------------------------------------------------------
+local function guide_is_open()
+   return program_is_visible and curr_kind == 'epg' and curr_show_mode ~= 4
+end
+
+local function show_browsed()
+   if timer then
+      timer:kill()
+      timer = nil
+   end
+   curr_guide_page = 1
+   render_scrolled()
+end
+
+local function browse_channel(dir)
+   if guide_is_open() and nav:step(dir) then
+      show_browsed()
+   end
+end
+
+local function browse_home()
+   if guide_is_open() then
+      nav:reset()
+      show_browsed()
+   end
 end
 -------------------------------------------------------------------------------
 -- Force update EPG data for current M3U (background, old cache stays active)
@@ -694,6 +790,8 @@ local function hide_overlay(suppress)
    curr_kind = nil
    curr_guide_page = 1
    curr_guide_pages = 1
+   help_visible = false
+   nav:reset()
    set_page_keys_enabled(false)
    if suppress then
       overlay_suppressed = true
@@ -737,17 +835,22 @@ end
 ---
 if config.key_help then
    mp.add_key_binding(config.key_help, function()
-       mp.osd_message(string.format(
-          'mpv-epg: %s guide | %s now | %s/%s or %s/%s page | %s update | %s preload | %s close | %s help',
-          config.key_guide_toggle or '-', config.key_show_now or '-',
-          config.key_page_prev or '-', config.key_page_next or '-',
-          config.key_wheel_prev or '-', config.key_wheel_next or '-',
-          config.key_update_epg or '-', config.key_preload_epg or '-',
-          config.key_close_program or '-', config.key_help or '-'), 5)
+       local was_visible = help_visible
+       hide_overlay(true)
+       if not was_visible then
+          help_visible = true
+          render_help(mp.get_osd_size())
+       end
    end)
 end
 mp.register_script_message('mpv-epg-page-prev', prev_programms)
 mp.register_script_message('mpv-epg-page-next', next_programms)
+mp.register_script_message('mpv-epg-jump-prev', function() scroll_programm(-5) end)
+mp.register_script_message('mpv-epg-jump-next', function() scroll_programm(5) end)
+mp.register_script_message('mpv-epg-channel-prev', function() browse_channel(-1) end)
+mp.register_script_message('mpv-epg-channel-next', function() browse_channel(1) end)
+mp.register_script_message('mpv-epg-channel-play', function() nav:play() end)
+mp.register_script_message('mpv-epg-guide-home', browse_home)
 -------------------------------------------------------------------------------
 -- Check all loaded files if is IPTV M3U playlist, load him and handle
 -------------------------------------------------------------------------------
@@ -773,7 +876,9 @@ end)
 local wx, wh
 mp.add_periodic_timer(1, function()
   local ww, hh = mp.get_osd_size()
-  if (ww ~= wx or hh ~= wh) and (program_is_visible or no_epg_visible)
+  if (ww ~= wx or hh ~= wh) and help_visible and ww and ww > 0 then
+     render_help(ww, hh)
+  elseif (ww ~= wx or hh ~= wh) and (program_is_visible or no_epg_visible)
      and ww and ww > 0 then
      progressBar()
      if curr_schedule or (program_is_visible and curr_kind == 'video') then
@@ -791,9 +896,12 @@ end)
 -------------------------------------------------------------------------------
 if config.update_visual_progress then
 mp.add_periodic_timer(config.update_progress_duration, function()
-   if program_is_visible and type(curr_program_stop) == 'string' then
+   if program_is_visible and curr_kind == 'epg' then
       local today_long = os.date('%Y%m%d%H%M')
-      if today_long >= curr_program_stop then
+      if nav.schedule and today_long >= nav.schedule.current.stop_bound then
+         nav:refresh()
+      end
+      if type(curr_program_stop) == 'string' and today_long >= curr_program_stop then
          -- save timer because it is changed in show_epg()
          local has_timer = timer
          if curr_show_type == 'auto' then

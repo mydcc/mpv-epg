@@ -14,6 +14,12 @@ return {
     key_page_next           = 'DOWN',     -- next page
     key_wheel_prev          = 'WHEEL_UP', -- previous page (mouse wheel up)
     key_wheel_next          = 'WHEEL_DOWN', -- next page (mouse wheel down)
+    key_channel_prev        = 'LEFT',     -- show previous channel's programme
+    key_channel_next        = 'RIGHT',    -- show next channel's programme
+    key_channel_play        = 'ENTER',    -- switch to the shown channel
+    key_guide_home          = 'HOME',     -- back to the playing channel
+    key_jump_prev           = 'PGUP',     -- 5 pages back
+    key_jump_next           = 'PGDWN',    -- 5 pages forward
     key_update_epg          = 'F5',  -- reload M3U and refresh EPG in background
     key_preload_epg         = 'F6',  -- preload all cached EPG sources
     key_help                = 'F1',  -- show key help

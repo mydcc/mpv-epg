@@ -47,6 +47,12 @@ h.eq(settings.defaults.key_update_epg, 'F5', 'built-in default F5')
 h.eq(settings.defaults.key_show_now, 'c', 'built-in default c')
 h.eq(settings.defaults.key_guide_toggle, 'TAB', 'built-in guide toggle TAB')
 h.ok(type(settings.defaults) == 'table', 'settings exposes defaults')
+for name, key in pairs({key_channel_prev = 'LEFT', key_channel_next = 'RIGHT',
+      key_channel_play = 'ENTER', key_guide_home = 'HOME',
+      key_jump_prev = 'PGUP', key_jump_next = 'PGDWN'}) do
+   h.eq(settings.defaults[name], key, 'built-in default ' .. name)
+   h.eq(config[name], key, 'shipped config ' .. name)
+end
 
 -- Overrides from config.lua, unknown keys ignored
 local real_config = package.loaded['config']
