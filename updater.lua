@@ -4,6 +4,7 @@
 -- XML parsing and atomic cache writes happen in the completion callback.
 -------------------------------------------------------------------------------
 local util = require 'util'
+local curl_args = require('net').curl_args
 
 local M = {}
 
@@ -21,16 +22,9 @@ function M.new(deps)
       log = deps.log,
       on_updated = deps.on_updated,
       in_progress = {},
+      allow_file = {},
       pending_force = {},
    }
-
-   local function curl_binary()
-      local curl = self.config.curl_path
-      if not curl or curl == '' then
-         curl = 'curl'
-      end
-      return curl
-   end
 
    function self:is_busy(url)
       return self.in_progress[url] ~= nil
@@ -47,7 +41,7 @@ function M.new(deps)
       end
       if self.pending_force[url] then
          self.pending_force[url] = nil
-         self:update(url, true)
+         self:update(url, true, self.allow_file[url])
       end
    end
 
@@ -115,10 +109,11 @@ function M.new(deps)
 
    -- Download and update one EPG URL asynchronously. force schedules another
    -- run if an update for this URL is already in progress.
-   function self:update(url, force)
+   function self:update(url, force, allow_file)
       if not url or url == '' then
          return
       end
+      self.allow_file[url] = allow_file
       if self.in_progress[url] then
          if force then
             self.pending_force[url] = true
@@ -131,10 +126,8 @@ function M.new(deps)
       local tmp = filename .. (is_archive and '.archive.tmp' or '.xml.tmp')
       os.remove(tmp)
       self.mp_msg.info('mpv-epg: updating EPG: ' .. util.redact_url(url))
-      local args = {
-         curl_binary(), '-fsSL', '--retry', '2', '--connect-timeout', '10',
-         '--max-time', '180', '-o', tmp, url,
-      }
+      local args = curl_args(self.config, url,
+         {max_time = 180, output = tmp, allow_file = allow_file})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
          args = args,
@@ -163,10 +156,7 @@ function M.new(deps)
 
    -- Fetch arbitrary text (remote M3U playlist) asynchronously.
    function self:fetch_text(url, callback)
-      local args = {
-         curl_binary(), '-fsSL', '--retry', '2', '--connect-timeout', '10',
-         '--max-time', '60', url,
-      }
+      local args = curl_args(self.config, url, {max_time = 60})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
          args = args,

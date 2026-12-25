@@ -13,6 +13,22 @@ local function hash(text, factor)
     return string.format('%08x', h)
 end
 
+-- One programme per line, tab separated:
+-- channel, aliases (separated by \31), start, stop, zone, title, description.
+local LINE = '^([^\t]*)\t([^\t]*)\t(%d+)\t(%d+)\t(%-?[%d.]+)\t([^\t]*)\t([^\t]*)$'
+
+local function clean(value)
+    return (tostring(value):gsub('[%c]', ' '))
+end
+
+local function split_aliases(field)
+    local aliases = {}
+    for alias in field:gmatch('[^\31]+') do
+        aliases[#aliases + 1] = alias
+    end
+    return aliases
+end
+
 -- Cache file path for an EPG source url or path: host or file name for humans,
 -- hash of the full address for uniqueness. Never contains credentials.
 function M.url_to_cache_path(config, utils, url)
@@ -40,7 +56,7 @@ function M.load_index(index_filename)
         return nil
      end
      local cache_index = nil
-     local fmts = "(.-),%s(%d+),%s(%d+)"
+     local fmts = '^(.*),%s(%d+),%s(%d+)$'
      for line in index_file:lines() do
          local name, from, to = line:match(fmts)
          from = tonumber(from)
@@ -119,16 +135,15 @@ function M.save(config, cache_table, output_file, source_url)
       end
       local index = {}
       file_cache:write(config.cache_file_head .. '=' .. util.redact_url(source_url), '\n')
-      local fmts = '%s %s %s %s %s "%s" "%s"\n'
       for channel, val in pairs(cache_table) do
           for _, x in ipairs(val) do
-             local aliases_bundl = {}
+             local aliases = {}
              for _, aliase in pairs(x.name) do
-                 aliases_bundl[#aliases_bundl + 1] = '"' .. aliase .. '"'
+                 aliases[#aliases + 1] = clean(aliase)
              end
 
-             local str = fmts:format(channel, (table.concat(aliases_bundl, ' ')),
-                                          x.start, x.stop, x.zone, x.title, x.desc)
+             local str = table.concat({clean(channel), table.concat(aliases, '\31'),
+                 x.start, x.stop, x.zone, clean(x.title), clean(x.desc)}, '\t') .. '\n'
 
              if not curr_name and not curr_channel then
                 local offset = file_cache:seek('cur')
@@ -230,15 +245,10 @@ function M.generate_index(cache_filename)
      local index = {}
      local curr_name = nil
      local curr_channel = nil
-     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?[%d.]+)%s"(.-)"%s"(.-)"$'
      for line in file_cache:lines() do
-         local channel, name, start, stop, zone, title, desc = line:match(fmts)
-         if channel and name and start and stop and zone and title and desc then
-
-            local aliases = {}
-            for aliase in name:gmatch('"(.-)"') do
-                aliases[#aliases + 1] = aliase
-            end
+         local channel, name = line:match(LINE)
+         if channel then
+            local aliases = split_aliases(name)
 
             if not curr_channel and not curr_name then
                local offset = file_cache:seek('cur') - #line - 1
@@ -299,10 +309,9 @@ function M.load(source_file, from, to, log)
      if not source_file then
         return nil
      end
-     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?[%d.]+)%s"(.-)"%s"(.-)"$'
      local function parse_line(line, cache, cache_aliase)
-         local channel, name, start, stop, zone, title, desc = line:match(fmts)
-         if channel and name and start and stop and zone and title and desc then
+         local channel, name, start, stop, zone, title, desc = line:match(LINE)
+         if channel then
             if not cache then
                cache = {}
                cache_aliase = {}
@@ -311,10 +320,7 @@ function M.load(source_file, from, to, log)
                cache[channel] = {}
             end
 
-            local aliases = {}
-            for aliase in name:gmatch('"(.-)"') do
-                aliases[#aliases + 1] = aliase
-            end
+            local aliases = split_aliases(name)
 
             cache[channel][#cache[channel] + 1] =
             {

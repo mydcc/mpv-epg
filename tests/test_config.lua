@@ -10,7 +10,7 @@ package.loaded['config'] = nil
 local config, msgs = settings.load(mp_msg)
 h.eq(config.auto_show_mode, 4, 'default auto_show_mode is compact')
 h.eq(config.compact_position, 'top_left', 'default compact position')
-h.eq(config.cache_file_head, 'mpv-epg-CACHE', 'cache header')
+h.eq(config.cache_file_head, 'mpv-epg-CACHE2', 'cache header')
 h.eq(config.auto_cache_refresh, true, 'background EPG refresh enabled by default')
 h.eq(config.theme, 'auto', 'default theme auto')
 h.eq(config.theme_refresh_interval, 2, 'default theme refresh interval')
@@ -66,7 +66,7 @@ local merged = settings.load(mp_msg)
 h.eq(merged.compact_position, 'bottom_right', 'user compact_position override')
 h.eq(merged.auto_show_mode, 2, 'user auto_show_mode override')
 h.eq(merged.unknown_key, nil, 'unknown config keys ignored')
-h.eq(merged.cache_file_head, 'mpv-epg-CACHE', 'cache header not overridable')
+h.eq(merged.cache_file_head, 'mpv-epg-CACHE2', 'cache header not overridable')
 
 -- Forced fallback palette and explicit per-key color override
 package.loaded['config'] = { theme = 'fallback' }

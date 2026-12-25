@@ -10,7 +10,7 @@ os.execute('mkdir -p ' .. tmp)
 
 local config = {
    epg_tmp_dir = tmp,
-   cache_file_head = 'mpv-epg-CACHE',
+   cache_file_head = 'mpv-epg-CACHE2',
    auto_cache_refresh = true,
    cache_refresh_days = 2,
    curl_path = '/usr/bin/curl',

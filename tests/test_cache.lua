@@ -214,5 +214,30 @@ local after_content = after_f:read('*a')
 after_f:close()
 h.eq(after_content, old_content, 'failed save_atomic leaves old cache untouched')
 
+-- Spaces, commas and quotes survive the cache
+local odd = tmp .. '/odd'
+h.ok(cache.save(config, {['Das Erste HD'] = {{title = 'Teil " "zwei', desc = 'a\tb "c"', zone = 1,
+   start = '20240101120000', stop = '20240101130000', name = {'News, 24', 'Das "Erste"'}}}},
+   odd, 'http://h.example/e.xml'), 'odd cache saved')
+local function check_odd(data, what)
+   local e = data and data['Das Erste HD'] and data['Das Erste HD'][1] or {}
+   h.eq(e.title, 'Teil " "zwei', what .. ': title with quotes')
+   h.eq(e.desc, 'a b "c"', what .. ': description, tab becomes space')
+   h.eq(e.name and e.name[2], 'Das "Erste"', what .. ': alias with quotes')
+end
+local full = cache.load(odd, nil, nil, {error = print})
+check_odd(full, 'full load')
+local saved_index = cache.load_index(odd .. '_index')
+local generated, generated_index = cache.generate_index(odd)
+h.ok(saved_index ~= nil and generated, 'both indexes exist')
+for what, idx in pairs({saved = saved_index or {}, generated = generated_index or {}}) do
+   for _, key in ipairs({'Das Erste HD', 'News, 24'}) do
+      h.ok(idx[key] ~= nil, what .. ' index has ' .. key)
+      if idx[key] then
+         check_odd((cache.load(odd, idx[key].from, idx[key].to, {error = print})), what .. ' slice ' .. key)
+      end
+   end
+end
+
 os.execute('rm -rf ' .. tmp)
 h.report('test_cache', t0)

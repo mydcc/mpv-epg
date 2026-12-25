@@ -96,4 +96,10 @@ h.eq(crlf.url_ids['http://iptv.example/ch1'], 'Channel One', 'CRLF stream url ma
 h.eq(crlf.url_stream['stream5.m3u8'], 'http://plain.example/path/stream5.m3u8',
      'CRLF bare stream maps without carriage return')
 
+-- Commas in quoted attributes and in the channel name
+local commas = '#EXTM3U\n#EXTINF:-1 tvg-id="x" group-title="News, Info",Das Erste, HD\nhttp://h.example/1\n'
+h.eq(m3u.parse_epg_ids(commas, msgs, notify).url_ids['http://h.example/1'], 'Das Erste, HD',
+     'name starts after the first comma outside quotes')
+h.eq(m3u.parse_channels(commas)[1].name, 'Das Erste, HD', 'logo entries read the same name')
+
 h.report('test_m3u', t0)

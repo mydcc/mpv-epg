@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. The cache format changed, so every EPG source is downloaded once again after the update.
+- Addresses from playlists are passed to `curl` as plain `http`/`https` addresses only (`file://` only for local playlists).
+
 ## 0.2.1 - 2026-12-25
 
 - Fixed programme times during summer time: everything was shown one hour early. Half-hour and quarter-hour time zones are no longer truncated (existing caches correct themselves at the next refresh or with `F5`).

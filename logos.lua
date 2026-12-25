@@ -5,6 +5,7 @@
 -------------------------------------------------------------------------------
 local m3u = require 'm3u'
 local util = require 'util'
+local curl_args = require('net').curl_args
 
 local M = {}
 
@@ -212,14 +213,8 @@ function M.new(deps)
       self:ensure_cache_dir()
 
       local tmp = dest .. '.tmp'
-      local curl = cfg.curl_path
-      if not curl or curl == '' then
-         curl = 'curl'
-      end
-      local args = {
-         curl, '-fsSL', '--retry', '2', '--connect-timeout', '10',
-         '--max-time', '30', '-o', tmp, entry.logo,
-      }
+      local args = curl_args(cfg, entry.logo, {max_time = 30, output = tmp,
+         allow_file = (self.playlist_path or ''):sub(1, 4) ~= 'http'})
       local ok, spawned = pcall(self.mp.command_native_async, {
          name = 'subprocess',
          args = args,

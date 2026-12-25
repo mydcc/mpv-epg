@@ -18,7 +18,7 @@ end
 local cache = require 'cache'
 local cache_config = {
    epg_tmp_dir = cache_dir,
-   cache_file_head = 'mpv-epg-CACHE',
+   cache_file_head = 'mpv-epg-CACHE2',
    auto_cache_refresh = false,
    cache_refresh_days = 2,
 }

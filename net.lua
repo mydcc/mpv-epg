@@ -3,6 +3,27 @@
 -------------------------------------------------------------------------------
 local M = {}
 
+-- curl command for an address taken from a playlist: http(s) only (files only
+-- for local playlists), never read as an option or as a glob pattern.
+-- opts: output, max_time, allow_file
+function M.curl_args(config, source_url, opts)
+   local curl = config.curl_path
+   if not curl or curl == '' then
+      curl = 'curl'
+   end
+   local args = {curl, '-fsSL', '--globoff', '--retry', '2',
+      '--connect-timeout', '10', '--max-time', tostring(opts.max_time or 60),
+      '--proto', opts.allow_file and '=http,https,file' or '=http,https',
+      '--proto-redir', '=http,https'}
+   if opts.output then
+      args[#args + 1] = '-o'
+      args[#args + 1] = opts.output
+   end
+   args[#args + 1] = '--'
+   args[#args + 1] = source_url
+   return args
+end
+
 -- Utilite for download data to file
 function M.download_to_file(config, utils, source_url, output_file, range_start, range_final)
       local args
@@ -65,14 +86,9 @@ end
 
 -- Download text without blocking; done(data) gets nil on failure.
 function M.fetch_async(mp, config, source_url, done)
-   local curl = config.curl_path
-   if not curl or curl == '' then
-      curl = 'curl'
-   end
    local ok, spawned = pcall(mp.command_native_async, {
       name = 'subprocess',
-      args = { curl, '-fsSL', '--retry', '2', '--connect-timeout', '10',
-               '--max-time', '60', source_url },
+      args = M.curl_args(config, source_url, {max_time = 60}),
       capture_stdout = true,
       capture_stderr = true,
       capture_size = 64 * 1024 * 1024,

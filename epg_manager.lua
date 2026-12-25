@@ -157,7 +157,8 @@ function M.new(deps)
          self:load_cache_into_state(filename)
       end
       if force or status == 'missing' or status == 'invalid' or status == 'stale' then
-         self.updater:update(url, force)
+         local path = self.playlist and self.playlist.path or ''
+         self.updater:update(url, force, path:sub(1, 4) ~= 'http')
       end
    end
 

@@ -34,4 +34,18 @@ h.eq(util.redact_url('http://user:secret@host.example:8080/xmltv.php?username=u&
 h.eq(util.redact_url('https://host.example'), 'https://host.example', 'bare URL unchanged')
 h.eq(util.redact_url('/home/me/pl.m3u'), '/home/me/pl.m3u', 'local path unchanged')
 
+-- Addresses from playlists go to curl only as http(s) addresses, never options
+local net = require 'net'
+local function joined(args) return ' ' .. table.concat(args, ' ') .. ' ' end
+local args = net.curl_args({curl_path = ''}, '-Ksecret', {max_time = 30, output = '/tmp/o'})
+h.eq(args[1], 'curl', 'default curl binary')
+h.eq(args[#args - 1], '--', 'options end before the address')
+h.eq(args[#args], '-Ksecret', 'address is the last argument')
+h.contains(joined(args), ' --proto =http,https ', 'only http and https')
+h.contains(joined(args), ' --globoff ', 'braces in addresses are literal')
+h.contains(joined(args), ' -o /tmp/o ', 'output file')
+h.contains(joined(args), ' --max-time 30 ', 'time limit')
+h.contains(joined(net.curl_args({}, 'file:///x', {allow_file = true})), ' --proto =http,https,file ',
+           'local playlists may name local files')
+
 h.report('test_util', t0)

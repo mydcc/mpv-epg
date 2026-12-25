@@ -5,6 +5,16 @@ local util = require 'util'
 
 local M = {}
 
+-- Channel name of an #EXTINF line: everything after the first comma that is
+-- not part of a quoted attribute value. nil when there is none.
+local function display_name(line)
+   local attributes = line:gsub('"[^"]*"', function(v) return string.rep('_', #v) end)
+   local comma = attributes:find(',', 1, true)
+   if comma and comma < #line then
+      return line:sub(comma + 1)
+   end
+end
+
 -- Parse channel entries (URL, tvg-id/tvg-name, name, tvg-logo) from M3U data.
 -- Bare URL lines are kept as entries so playlist position stays aligned with mpv.
 function M.parse_channels(m3u_data)
@@ -20,7 +30,7 @@ function M.parse_channels(m3u_data)
             id = line:match('tvg%-id="([^"]*)"') or '',
             tvg_name = line:match('tvg%-name="([^"]*)"') or '',
             logo = line:match('tvg%-logo="([^"]*)"') or '',
-            name = line:match('.*,(.*)$') or '',
+            name = display_name(line) or '',
          }
       elseif line ~= '' and line:sub(1, 1) ~= '#' then
          if pending then
@@ -58,7 +68,7 @@ function M.parse_epg_ids(m3u_data, msgs, notify)
    for raw in m3u_data:gmatch('[^\n]+') do
        local line = raw:gsub('\r$', '')
        if line:find('#EXTINF') then
-          local name = line:match('%,(.+)')
+          local name = display_name(line)
           local id   = line:match('tvg%-id="(.-)"')
           if name and id then
              name = util.normalize(name)

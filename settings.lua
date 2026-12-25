@@ -239,7 +239,7 @@ function M.load(mp_msg)
         mp_msg.warn('mpv-epg: Ignore config.lua -> ', user_config or '')
     end
 
-    config.cache_file_head = 'mpv-epg-CACHE'
+    config.cache_file_head = 'mpv-epg-CACHE2'
     config._theme_overrides = overrides
     theme.apply(config, overrides)
 
