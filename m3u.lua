@@ -104,7 +104,13 @@ function M.parse_epg_ids(m3u_data, msgs, notify)
    return result
 end
 
--- Parse url-tvg/x-tvg-url links and tvg-shift time from M3U data
+-- Parse url-tvg/x-tvg-url links and tvg-shift time from M3U data.
+-- Only attributes on #EXTM3U header lines count. They are consumed as a
+-- sequence of name="value" pairs, so attr-like text inside a quoted value,
+-- on channel lines or in prefixed names (my-x-tvg-url) cannot smuggle in
+-- an EPG address. url-tvg addresses come first, also across lines, and an
+-- address listed twice is used once. A tvg-shift from any header line
+-- applies; a line without one does not reset an earlier shift.
 function M.parse_epg_url(m3u_data, msgs, notify)
    local result = {
       urls = {},
@@ -115,34 +121,53 @@ function M.parse_epg_url(m3u_data, msgs, notify)
       return result
    end
 
+   local function header_attributes(line)
+      local attributes = {}
+      local rest = line:sub(8)
+      while rest do
+         local from, to, name, value = rest:find('%s+([%w%-]+)="([^"]*)"')
+         if not from then
+            break
+         end
+         attributes[#attributes + 1] = {name = name, value = value}
+         rest = rest:sub(to + 1)
+      end
+      return attributes
+   end
+
+   local seen = {}
+   local function collect(value)
+      for url in value:gmatch('[^,%s]+') do
+         if not seen[url] then
+            seen[url] = true
+            notify(msgs.found_epg_source .. ' ' .. util.redact_url(url))
+            result.urls[#result.urls + 1] = url
+            result.has_url = true
+         end
+      end
+   end
+
+   for _, wanted in ipairs({'url-tvg', 'x-tvg-url'}) do
+      for line in m3u_data:gmatch('[^\n]+') do
+         if line:sub(1, 7) == '#EXTM3U' then
+            for _, attr in ipairs(header_attributes(line)) do
+               if attr.name == wanted then
+                  collect(attr.value)
+               end
+            end
+         end
+      end
+   end
+
    for line in m3u_data:gmatch('[^\n]+') do
-       if line:find('url%-tvg') or line:find('x%-tvg%-url') then
-          local seen = {}
-          for _, url in ipairs(result.urls) do
-             seen[url] = true
-          end
-          local function collect(pattern)
-             local epgline = line:match(pattern)
-             if epgline then
-                for url in epgline:gmatch('[^,%s]+') do
-                   if not seen[url] then
-                      seen[url] = true
-                      notify(msgs.found_epg_source .. ' ' .. util.redact_url(url))
-                      result.urls[#result.urls + 1] = url
-                      result.has_url = true
-                   end
-                end
-             end
-          end
-          collect('url%-tvg="(.-)"')
-          collect('x%-tvg%-url="(.-)"')
-          local tvg_shift = tonumber(line:match('tvg%-shift="(.-)"'))
-          if tvg_shift then
-             result.time_shift = tvg_shift
-          else
-             result.time_shift = 0
-          end
-       end
+      if line:sub(1, 7) == '#EXTM3U' then
+         for _, attr in ipairs(header_attributes(line)) do
+            local shift = attr.name == 'tvg-shift' and tonumber(attr.value) or nil
+            if shift then
+               result.time_shift = shift
+            end
+         end
+      end
    end
    return result
 end

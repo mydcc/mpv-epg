@@ -103,4 +103,13 @@ h.eq(boot_result, nil, 'missing Windows cache dir reports failure')
 h.ok(boot_notices[1] ~= nil and boot_notices[1]:find('Failed to create', 1, true) ~= nil,
      'missing Windows cache dir notifies')
 
+h.eq(util.redact_url('h.example/e.xml?token=SECRET'), 'h.example/…',
+     'bare host address with query is redacted')
+h.eq(util.redact_url('http://user:SECRET\\@h.example/e.xml'), 'http://h.example/…',
+     'backslash before @ does not leak userinfo')
+h.eq(util.redact_url('http://user:SE'), 'http://',
+     'authority fragment with non-numeric port is dropped')
+h.eq(util.redact_url('http://[::1]:8080/e.xml?token=SECRET'), 'http://[::1]:8080/…',
+     'IPv6 host with numeric port unchanged')
+
 h.report('test_util', t0)

@@ -67,6 +67,8 @@ local data = '#EXTM3U url-tvg="a"\n#EXTINF:-1 x\nu'
 h.eq(net.is_m3u_data(data, true), true, 'valid m3u with url-tvg accepted')
 h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', true), false, 'url-tvg required when ignore_noepg')
 h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', false), true, 'url-tvg optional when not ignoring')
+h.eq(net.is_m3u_data('#EXTM3U x-tvg-url=http://x/e.xml\n#EXTINF:-1 x\nu', true), false,
+     'unquoted x-tvg-url does not pass the EPG gate')
 h.eq(net.is_m3u_data('#EXTM3U x-tvg-url="http://x/e.xml"\n#EXTINF:-1 x\nu', true), true,
      'x-tvg-url alone accepted as EPG playlist')
 h.eq(net.is_m3u_data('<playlist/>', false), false, 'non-m3u rejected')
@@ -138,5 +140,36 @@ local both = m3u.parse_epg_url(
 h.eq(#both.urls, 2, 'duplicate address from both attributes kept once')
 h.eq(both.urls[1], 'http://x.example/e.xml', 'url-tvg address first')
 h.eq(both.urls[2], 'http://x.example/other.xml', 'extra x-tvg-url address appended')
+
+-- Review regressions: shift survives later lines, only header attributes count
+local shift_lines = m3u.parse_epg_url(
+   '#EXTM3U url-tvg="http://x/U.xml" tvg-shift="2"\n#EXTM3U x-tvg-url="http://x/X.xml"', msgs, notify)
+h.eq(shift_lines.time_shift, 2, 'later line without tvg-shift keeps earlier shift')
+h.eq(shift_lines.urls[1], 'http://x/U.xml', 'url-tvg first across lines')
+h.eq(shift_lines.urls[2], 'http://x/X.xml', 'x-tvg-url second across lines')
+
+local only_header = m3u.parse_epg_url(table.concat({
+   '#EXTM3U url-tvg="http://x/U.xml"',
+   '#EXTINF:-1 tvg-name="promo x-tvg-url="http://evil.example/e.xml" end",Channel',
+   'http://iptv.example/1',
+}), msgs, notify)
+h.eq(#only_header.urls, 1, 'EPG address smuggled into a channel line is ignored')
+h.eq(only_header.urls[1], 'http://x/U.xml', 'only the header EPG address is used')
+
+local prefixed = m3u.parse_epg_url('#EXTM3U my-x-tvg-url="http://evil.example/e.xml"', msgs, notify)
+h.eq(prefixed.has_url, false, 'prefixed attribute name is not x-tvg-url')
+
+local in_value = m3u.parse_epg_url(
+   '#EXTM3U tvg-name="promo x-tvg-url="http://evil.example/e.xml" end" x-tvg-url="http://x/real.xml"',
+   msgs, notify)
+h.eq(#in_value.urls, 1, 'attribute-like text inside a quoted value is ignored')
+h.eq(in_value.urls[1], 'http://x/real.xml', 'real header attribute after quoted value is used')
+
+local duplicated = m3u.parse_epg_url(
+   '#EXTM3U x-tvg-url="http://x/first.xml" x-tvg-url="http://x/second.xml"', msgs, notify)
+h.eq(#duplicated.urls, 2, 'repeated attribute on one line keeps both values')
+
+local unquoted = m3u.parse_epg_url('#EXTM3U x-tvg-url=http://x/e.xml', msgs, notify)
+h.eq(unquoted.has_url, false, 'unquoted x-tvg-url is not an EPG source')
 
 h.report('test_m3u', t0)

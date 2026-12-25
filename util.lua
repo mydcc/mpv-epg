@@ -79,21 +79,38 @@ end
 function M.redact_url(url)
    local text = tostring(url or ''):gsub('^[%c%s]+', '')
    local function host(authority)
-      return authority:gsub('^.*@', '')
+      local cleaned = authority:gsub('^.*@', '')
+      local truncated = cleaned:find('\\', 1, true) ~= nil
+      cleaned = cleaned:gsub('\\.*$', '')
+      if cleaned:sub(1, 1) ~= '[' then
+         local port = cleaned:match(':([^:]*)$')
+         if port and not port:match('^%d*$') then
+            cleaned = ''
+         end
+      end
+      return cleaned, truncated
    end
    if text:sub(1, 2) == '//' or text:sub(1, 2) == '\\\\' then
-      local authority, rest = text:sub(3):match('^([^/\\?#]*)(.*)$')
-      return '//' .. host(authority) .. (rest ~= '' and '/…' or '')
+      local authority, rest = text:sub(3):match('^([^/?#]*)(.*)$')
+      local cleaned, truncated = host(authority)
+      return '//' .. cleaned .. ((rest ~= '' or truncated) and '/…' or '')
    end
    local scheme, sep, authority, rest =
-      text:match('^(%a[%w+.-]*):([/\\]*)([^/\\?#]*)(.*)$')
+      text:match('^(%a[%w+.-]*):([/\\]*)([^/?#]*)(.*)$')
    if scheme and #scheme > 1 and sep ~= '' then
-      return scheme .. '://' .. host(authority) .. (rest ~= '' and '/…' or '')
+      local cleaned, truncated = host(authority)
+      return scheme .. '://' .. cleaned .. ((rest ~= '' or truncated) and '/…' or '')
    end
-   local segment = text:match('^([^/\\?#]*)')
+   local segment = text:match('^([^/?#]*)')
    if segment and segment:find('@', 1, true) then
       local tail = text:sub(#segment + 1)
-      return host(segment) .. (tail ~= '' and '/…' or '')
+      local cleaned = host(segment)
+      return cleaned .. (tail ~= '' and '/…' or '')
+   end
+   if segment and segment:find('.', 1, true) and not segment:find('\\', 1, true)
+      and not segment:find(':', 1, true) then
+      local tail = text:sub(#segment + 1)
+      return segment .. (tail ~= '' and '/…' or '')
    end
    return text
 end
