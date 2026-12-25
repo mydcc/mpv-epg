@@ -91,6 +91,7 @@ local state = {
       {filename = 'http://stream.example/ch2', title = 'Test Channel 2'},
    },
 }
+local osd_w, osd_h = 1920, 1080
 local props = {}
 local hooks = {}
 local observers = {}
@@ -106,6 +107,8 @@ local timeouts = {}
 local osd_ass_calls = {}
 local logs = {}
 local osd_messages = {}
+local commands = {}
+local script_messages = {}
 
 local function new_ass()
    local a = {text = ''}
@@ -149,7 +152,7 @@ local mp_stub = {
       async_calls[#async_calls + 1] = {args = opts.args, cb = cb}
       return true
    end,
-   get_osd_size = function() return 1920, 1080 end,
+   get_osd_size = function() return osd_w, osd_h end,
    set_osd_ass = function(w, h, text)
       osd_ass_calls[#osd_ass_calls + 1] = {w = w, h = h, text = text}
    end,
@@ -182,6 +185,12 @@ local mp_stub = {
    osd_message = function(text, duration)
       osd_messages[#osd_messages + 1] = {text = text, duration = duration}
    end,
+   commandv = function(...)
+      commands[#commands + 1] = {...}
+   end,
+   register_script_message = function(name, cb)
+      script_messages[name] = cb
+   end,
 }
 local msg_stub = {
    info = function(...) logs[#logs + 1] = table.concat({...}, ' ') end,
@@ -201,6 +210,7 @@ local kf0 = io.open(kdeglobals_file, 'w')
 kf0:write('[General]\nAccentColor=255,0,0\n')
 kf0:close()
 package.loaded['config'] = {
+   language = 'en',
    theme = 'auto',
    theme_kdeglobals = kdeglobals_file,
    theme_env = '',
@@ -222,32 +232,63 @@ local ok, err = xpcall(function()
 end, debug.traceback)
 os.getenv = real_getenv
 h.ok(ok, 'main.lua loads with stubbed mpv API: ' .. tostring(err))
-h.ok(keybindings['h'] ~= nil, 'key h bound')
-h.ok(keybindings['y'] ~= nil, 'key y bound')
-h.ok(keybindings['n'] ~= nil, 'key n bound')
-h.ok(keybindings['k'] ~= nil, 'key k bound')
+h.ok(keybindings['TAB'] ~= nil, 'key TAB bound')
 h.ok(keybindings['c'] ~= nil, 'key c bound')
 h.ok(keybindings['F1'] ~= nil, 'key F1 bound')
 h.ok(keybindings['F5'] ~= nil, 'key F5 bound')
 h.ok(keybindings['F6'] ~= nil, 'key F6 bound')
+h.ok(keybindings['esc'] ~= nil, 'key esc bound')
+h.eq(keybindings['h'], nil, 'old key h removed')
+h.eq(keybindings['y'], nil, 'old key y removed')
+h.eq(keybindings['n'], nil, 'old key n removed')
+h.eq(keybindings['k'], nil, 'old key k removed')
 h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 3, 'three file-loaded handlers')
 h.ok(hooks['on_load'] ~= nil, 'logo on_load hook registered')
 h.ok(observers['playlist-pos'] ~= nil, 'logo playlist-pos observer registered')
+h.ok(script_messages['mpv-epg-page-prev'] ~= nil, 'page prev message registered')
+h.ok(script_messages['mpv-epg-page-next'] ~= nil, 'page next message registered')
+
+local function section_defined_with(needle)
+   for _, cmd in ipairs(commands) do
+      if cmd[1] == 'define-section' and cmd[2] == 'mpv-epg-guide-page'
+         and type(cmd[3]) == 'string' and cmd[3]:find(needle, 1, true) then
+         return true
+      end
+   end
+   return false
+end
+local function page_section_enabled()
+   local enabled = false
+   for _, cmd in ipairs(commands) do
+      if cmd[2] == 'mpv-epg-guide-page' then
+         if cmd[1] == 'enable-section' then enabled = true end
+         if cmd[1] == 'disable-section' then enabled = false end
+      end
+   end
+   return enabled
+end
+h.eq(section_defined_with('UP script-message mpv-epg-page-prev'), true, 'UP bound modally')
+h.eq(section_defined_with('DOWN script-message mpv-epg-page-next'), true, 'DOWN bound modally')
+h.eq(section_defined_with('WHEEL_UP script-message mpv-epg-page-prev'), true, 'wheel up bound modally')
+h.eq(section_defined_with('WHEEL_DOWN script-message mpv-epg-page-next'), true, 'wheel down bound modally')
 
 local function fire(event)
    for _, cb in ipairs(handlers[event] or {}) do cb() end
 end
 
--- Channel switch: compact overlay only, no curl, no full-screen background
+-- Channel switch: compact overlay only, modal page keys inactive
 fire('start-file')
 fire('file-loaded')
+h.eq(page_section_enabled(), false, 'page section disabled for compact overlay')
 h.ok(overlay.data ~= '', 'compact overlay data set on channel switch')
-h.contains(overlay.data, '\\an7\\pos(24,24)', 'auto overlay anchored top-left')
+h.not_contains(overlay.data, '\\p1', 'auto overlay is text-only without panel shapes')
+h.contains(overlay.data, '\\an7\\pos(36,36)', 'auto overlay text at compact top-left corner')
 h.contains(overlay.data, 'Test Channel 1 Current Show', 'auto overlay shows current show')
-h.not_contains(overlay.data, 'Test Channel 1 Description', 'auto overlay hides description')
+h.not_contains(overlay.data, 'Test Channel 1 Description', 'compact overlay omits description')
+h.contains(overlay.data, 'Test Channel 1 · ', 'compact overlay shows channel info')
 h.not_contains(overlay.data, 'Upcoming Show', 'auto overlay hides upcoming show')
 h.not_contains(overlay.data, '\\fs50', 'auto overlay has no full-screen title style')
-h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'compact mode leaves global OSD empty')
+h.ok(osd_ass_calls[#osd_ass_calls].text ~= '', 'compact mode draws top progress bar on global OSD')
 local mkdir_calls, curl_calls = 0, 0
 for _, args in ipairs(subprocess_calls) do
    if args[1] == '/usr/bin/mkdir' then mkdir_calls = mkdir_calls + 1 end
@@ -261,6 +302,8 @@ h.contains(overlay.data, '1c&H' .. red_title .. '&', 'initial accent comes from 
 h.contains(overlay.data, '3c&H000000&', 'compact overlay uses configured border color')
 h.ok(#timeouts >= 1, 'auto-close timer scheduled for compact overlay')
 h.ok(overlay.updated >= 1, 'overlay update called')
+h.eq(overlay.res_x, 1920, 'overlay PlayResX matches OSD width')
+h.eq(overlay.res_y, 1080, 'overlay PlayResY matches OSD height')
 h.eq(props['cover-art-files'], ch1_logo, 'channel 1 logo published as cover art')
 
 -- Periodic progress refresh keeps compact markup and anchor intact
@@ -270,10 +313,28 @@ for _, timer in ipairs(timers) do
 end
 h.ok(progress_timer ~= nil, 'progress timer registered')
 progress_timer.callback()
-h.contains(overlay.data, '\\an7\\pos(24,24)', 'progress refresh keeps anchor markup')
+h.contains(overlay.data, '\\an7\\pos(36,36)', 'progress refresh keeps text anchor')
 h.contains(overlay.data, 'Test Channel 1 Current Show', 'progress refresh keeps current title')
-h.not_contains(overlay.data, '(24,24%)', 'progress refresh does not corrupt position')
-h.ok(overlay.data:find('%(%d+%.%d+%%%)') ~= nil, 'progress refresh keeps percentage placeholder')
+h.contains(overlay.data, '\\an9\\pos(1676,47)', 'progress refresh keeps right info anchor')
+
+-- Height-only resize re-renders compact overlay with the shared scale
+local resize_timer
+for _, tm in ipairs(timers) do
+   if tm.seconds == 1 then resize_timer = tm end
+end
+h.ok(resize_timer ~= nil, 'resize watcher timer registered')
+osd_w, osd_h = 1920, 900
+resize_timer.callback()
+h.contains(overlay.data, '\\an7\\pos(30,30)', 'height-only resize re-renders compact overlay')
+h.contains(overlay.data, '\\fs38', 'height-only resize scales compact title')
+h.contains(overlay.data, '\\an9\\pos(1714,40)', 'height-only resize scales right info')
+h.eq(osd_ass_calls[#osd_ass_calls].w, 1920, 'resize updates OSD width')
+h.eq(osd_ass_calls[#osd_ass_calls].h, 900, 'resize updates OSD height')
+h.eq(overlay.res_y, 900, 'resize updates overlay PlayResY to OSD height')
+h.eq(overlay.res_x, 1920, 'resize updates overlay PlayResX to OSD width')
+osd_w, osd_h = 1920, 1080
+resize_timer.callback()
+h.contains(overlay.data, '\\an7\\pos(36,36)', 'resize back restores compact corner')
 
 -- Automatic theme change: rewrite kdeglobals, poll timer repaints visible overlay
 local kf = io.open(kdeglobals_file, 'w')
@@ -288,15 +349,40 @@ theme_timer.callback()
 h.contains(overlay.data, '1c&H' .. blue_title .. '&', 'live accent change repaints overlay')
 h.not_contains(overlay.data, '1c&H' .. red_title .. '&', 'old accent color replaced')
 
--- Manual full schedule via h
-keybindings['h']()
-h.contains(overlay.data, 'Test Channel 1 Current Show', 'manual overlay shows current show')
-h.contains(overlay.data, 'Test Channel 1 Description', 'manual overlay shows description')
-h.contains(overlay.data, 'Test Channel 1 Upcoming Show', 'manual overlay shows upcoming shows')
+-- TAB opens the improved full guide using enlarged typography
+keybindings['TAB']()
+h.eq(page_section_enabled(), true, 'page section enabled while guide open')
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'guide shows current show')
+h.contains(overlay.data, 'Test Channel 1 Description', 'guide shows description')
+h.contains(overlay.data, 'Test Channel 1 Upcoming Show', 'guide shows upcoming rows')
+h.contains(overlay.data, 'Test Channel 1 Upcoming Desc', 'guide shows upcoming description')
+h.contains(overlay.data, '\\fs51', 'guide uses enlarged title size')
+h.contains(overlay.data, '\\fs36', 'guide uses enlarged upcoming title size')
+h.contains(overlay.data, '\\fs30', 'guide uses harmonized 30 body size')
+h.contains(overlay.data, '↑/↓ or Wheel scroll', 'guide footer shows modal page hint')
+h.contains(overlay.data, '1/1', 'guide footer shows page indicator')
+h.eq(overlay.res_x, 1920, 'full guide overlay PlayResX matches OSD width')
+h.eq(overlay.res_y, 1080, 'full guide overlay PlayResY matches OSD height')
+local removed_before_tab = overlay.removed
+script_messages['mpv-epg-page-next']()
+h.contains(overlay.data, 'Test Channel 1 Current Show', 'page next keeps current block')
+script_messages['mpv-epg-page-prev']()
+h.contains(overlay.data, 'Test Channel 1 Upcoming Show', 'page prev shows upcoming rows')
+keybindings['TAB']()
+h.eq(overlay.removed, removed_before_tab + 1, 'TAB closes visible guide')
+h.eq(page_section_enabled(), false, 'page section disabled after TAB close')
+
+-- ESC also resets state and disables page keys
+keybindings['TAB']()
+h.contains(overlay.data, 'Test Channel 1 Description', 'TAB reopens guide after hide')
 keybindings['esc']()
 h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'esc clears OSD')
+h.eq(page_section_enabled(), false, 'esc disables page section')
+keybindings['TAB']()
+h.contains(overlay.data, 'Test Channel 1 Description', 'TAB after esc opens guide again')
+keybindings['TAB']()
 
--- Channel switch to channel 2, then n opens the full schedule
+-- Channel switch to channel 2: compact, TAB opens guide, pages stay fixed
 state.media_title = 'Test Channel 2'
 state.stream_url = 'http://stream.example/ch2'
 state.path = 'http://stream.example/ch2'
@@ -305,45 +391,22 @@ state.playlist[1].current = false
 state.playlist[2].current = true
 fire('file-loaded')
 h.eq(props['cover-art-files'], ch2_logo, 'channel 2 logo published as cover art')
+h.eq(page_section_enabled(), false, 'page section disabled for channel 2 compact')
 h.contains(overlay.data, 'Test Channel 2 Current Show', 'channel 2 compact show')
 h.not_contains(overlay.data, 'Test Channel 2 Upcoming Show', 'channel 2 compact hides upcoming')
-keybindings['n']()
-h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'n reveals upcoming shows from compact')
-h.eq(timeouts[#timeouts].killed, true, 'n keeps the schedule visible by killing auto-close')
+keybindings['TAB']()
+h.eq(page_section_enabled(), true, 'page section enabled for channel 2 guide')
+h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'TAB reveals upcoming shows')
+script_messages['mpv-epg-page-next']()
+h.contains(overlay.data, 'Test Channel 2 Current Show', 'page next keeps channel 2 current show')
+script_messages['mpv-epg-page-prev']()
+h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'page prev keeps upcoming rows')
 
--- Scrolling forward removes the spacer then the current programme; p goes back
-keybindings['n']()
-h.contains(overlay.data, 'Test Channel 2 Current Show', 'first n scroll keeps current show')
-keybindings['n']()
-h.not_contains(overlay.data, 'Test Channel 2 Current Show', 'second n scroll hides current show')
-h.contains(overlay.data, 'Test Channel 2 Upcoming Show', 'second n scroll shows upcoming show')
-keybindings['k']()
-h.contains(overlay.data, 'Test Channel 2 Current Show', 'p scrolls back to current show')
-keybindings['k']()
-h.contains(overlay.data, 'Test Channel 2 Current Show', 'second p scroll reaches top')
-
--- Toggle y: visible full schedule hides, hidden state shows again
-local removed_before = overlay.removed
-keybindings['y']()
-h.eq(overlay.removed, removed_before + 1, 'y hides visible full schedule')
-keybindings['y']()
-h.contains(overlay.data, 'Test Channel 2 Description', 'y shows full schedule when hidden')
-keybindings['y']()
-h.eq(overlay.removed, removed_before + 2, 'y hides full schedule again')
-
--- Regression: esc resets visibility so the next y shows instead of hiding
-keybindings['y']()
-h.contains(overlay.data, 'Test Channel 2 Description', 'y shows after previous hide')
-keybindings['esc']()
-h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'esc clears OSD')
-keybindings['y']()
-h.contains(overlay.data, 'Test Channel 2 Description', 'y after esc shows full schedule again')
-keybindings['y']()
-h.eq(overlay.removed, removed_before + 4, 'y hides again before compact test')
-
--- Compact overlay on demand via i, auto-close, then y still shows full schedule
+-- CTRL/compact key c shows compact, disables page keys, auto-close hides it
+keybindings['TAB']()
 keybindings['c']()
-h.contains(overlay.data, '\\an7\\pos(24,24)', 'i shows compact overlay')
+h.eq(page_section_enabled(), false, 'compact key disables page section')
+h.contains(overlay.data, '\\an7\\pos(36,36)', 'compact key shows compact overlay text')
 h.contains(overlay.data, 'Test Channel 2 Current Show', 'compact key shows current programme')
 h.not_contains(overlay.data, 'Test Channel 2 Description', 'compact key omits description')
 local auto_close = timeouts[#timeouts]
@@ -351,9 +414,11 @@ h.ok(auto_close ~= nil, 'compact key schedules auto-close')
 local removed_now = overlay.removed
 auto_close.callback()
 h.eq(overlay.removed, removed_now + 1, 'auto-close hides compact overlay')
-keybindings['y']()
-h.contains(overlay.data, 'Test Channel 2 Description', 'y after auto-close shows full schedule')
-keybindings['y']()
+keybindings['TAB']()
+h.contains(overlay.data, 'Test Channel 2 Description', 'TAB after auto-close shows guide')
+h.eq(page_section_enabled(), true, 'page section enabled after TAB post auto-close')
+keybindings['TAB']()
+h.eq(page_section_enabled(), false, 'page section disabled after TAB close')
 
 -- Help key shows configured keys via mpv OSD
 keybindings['F1']()
@@ -423,10 +488,36 @@ tf:close()
 download_call.cb(true, {status = 0})
 h.not_contains(tostring(overlay.data), 'Test Channel 2', 'old channel overlay replaced')
 h.contains(overlay.data, 'Channel Nine Current Show', 'async EPG update shows current programme')
+h.eq(page_section_enabled(), false, 'async compact update keeps page section disabled')
 local epg2_cache = cache.url_to_cache_path(cache_config, utils_stub, epg2_url)
 h.ok(io.open(epg2_cache, 'rb') ~= nil, 'async update wrote EPG cache atomically')
 h.ok(io.open(epg2_cache .. '_index', 'rb') ~= nil, 'async update wrote EPG index')
 h.eq(io.open(tmp_download, 'rb'), nil, 'download temp file removed')
+
+-- Unknown channel without EPG data shows a scaled no-EPG message
+state.media_title = 'Channel Ten'
+state.stream_url = 'http://stream.example/ch10'
+state.path = 'http://stream.example/ch10'
+state.playlist_pos = 0
+state.playlist_count = 1
+state.playlist = {
+   {filename = 'http://stream.example/ch10', title = 'Channel Ten', current = true},
+}
+fire('start-file')
+fire('file-loaded')
+h.contains(overlay.data, 'No TV program for this channel', 'no-EPG message shown for unknown channel')
+h.contains(overlay.data, '{\\an8\\fs36\\b1\\1c&H', 'no-EPG message uses scaled title size')
+h.ok(not overlay.data:find('[\1\7\8\12]', 1), 'no-EPG message contains no control characters')
+h.eq(overlay.res_x, 1920, 'no-EPG overlay PlayResX matches OSD width')
+h.eq(overlay.res_y, 1080, 'no-EPG overlay PlayResY matches OSD height')
+osd_w, osd_h = 1920, 900
+resize_timer.callback()
+h.contains(overlay.data, '{\\an8\\fs30\\b1\\1c&H', 'height resize rescales no-EPG message')
+h.eq(overlay.res_y, 900, 'no-EPG resize updates overlay PlayResY')
+h.eq(osd_ass_calls[#osd_ass_calls].h, 900, 'no-EPG resize updates OSD height')
+osd_w, osd_h = 1920, 1080
+resize_timer.callback()
+h.contains(overlay.data, '{\\an8\\fs36\\b1\\1c&H', 'no-EPG message scales back')
 
 -- No unexpected Lua errors were logged
 local errors = 0

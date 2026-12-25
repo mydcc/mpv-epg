@@ -7,11 +7,13 @@ Omitted keys fall back to the built-in defaults in settings.lua.
 
 return {
     -- Hotkeys (mpv key names; false disables a binding) ----------------------
-    key_show_program        = 'h',   -- full guide, auto-closes
-    key_show_toggle         = 'y',   -- full guide on/off (stays open)
+    key_guide_toggle        = 'TAB', -- full guide on/off (stays open)
     key_show_now            = 'c',   -- compact now-playing overlay
-    key_scroll_program      = 'n',   -- next programme / open guide from compact
-    key_scroll_back_program = 'k',   -- previous programme
+    -- Page keys are active only while the full guide is open:
+    key_page_prev           = 'UP',       -- previous page
+    key_page_next           = 'DOWN',     -- next page
+    key_wheel_prev          = 'WHEEL_UP', -- previous page (mouse wheel up)
+    key_wheel_next          = 'WHEEL_DOWN', -- next page (mouse wheel down)
     key_update_epg          = 'F5',  -- reload M3U and refresh EPG in background
     key_preload_epg         = 'F6',  -- preload all cached EPG sources
     key_help                = 'F1',  -- show key help
@@ -19,10 +21,8 @@ return {
 
     -- Overlay behavior --------------------------------------------------------
     auto_show_program       = true, -- show overlay on channel switch/start
-    auto_show_mode           = 4,   -- 1 detail, 2 full, 3 light, 4 compact now
-    auto_show_details        = 2,   -- entries with auto_show_mode = 1
-    manual_show_mode         = 2,   -- 1 detail, 2 full
-    manual_show_details      = 2,   -- entries with manual_show_mode = 1
+    auto_show_mode           = 4,   -- 1/2 full guide, 3 light (no descriptions), 4 compact
+    manual_show_mode         = 2,   -- 1/2 full guide, 3 light, 4 compact
     auto_close_program       = true, -- close overlay automatically
     auto_close_duration      = 5,   -- seconds until auto-close
     update_visual_progress   = true, -- update clock/progress while visible
@@ -30,9 +30,9 @@ return {
 
     -- Compact now-playing overlay --------------------------------------------
     compact_position   = 'top_left', -- top_left, top_right, bottom_left, bottom_right
-    compact_margin     = 24,         -- pixels from screen corner
-    compact_title_size = '30',       -- programme title font size
-    compact_info_size  = '18',       -- time/percentage font size
+
+    -- Language ---------------------------------------------------------------
+    language = 'auto', -- auto (system locale), 'de' or 'en'
 
     -- Accent theme ------------------------------------------------------------
     theme = 'auto',                  -- auto (portal/KDE/env accent) or fallback
@@ -61,29 +61,17 @@ return {
     zip_software = 1, -- 1 = gzip, 2 = 7-Zip
 
     -- Typography and layout (colors come from the dynamic theme) -------------
-    title_size = '50',
-    description_size = '25',
-    progress_size = '40',
-    upcoming_title_size = '35',
-    upcoming_time_size = '25',
-    upcoming_description_size = '17',
-    tomorrow_prefix_size = '25',
-    no_epg_size = '25',
+    font_size = 19, -- einzige Schriftgröße; Guide, Kompaktansicht, Zeilen und Abstände skalieren mit
     background = true,
     background_opacity = '40',
     background_for_info = '25',
     background_for_light = '0.2',
     clock = true,
     clock_bold = true,
-    brakets = true,
-    progress_percentages = true,
-    top_title_playinfo_style = 1, -- 1 right, 2 left, 3 under title
 
     -- Manual color overrides (BGR hex: BBGGRR; uncomment to bypass theme) -----
     -- title_color               = 'FFFFFF',
-    -- compact_title_color       = 'FFFFFF',
     -- description_color         = 'D8D8D8',
-    -- compact_info_color        = 'D8D8D8',
     -- upcoming_color            = 'FFFFFF',
     -- upcoming_description_color = 'BFBFBF',
     -- tomorrow_prefix_color     = 'FFFFFF',

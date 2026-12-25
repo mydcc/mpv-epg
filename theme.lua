@@ -87,8 +87,6 @@ M.color_keys = {
    'progress_bar_color',
    'background_color',
    'no_epg_color',
-   'compact_title_color',
-   'compact_info_color',
    'border_color',
    'message_text_color',
 }
@@ -103,8 +101,6 @@ M.fallback_palette = {
    progress_bar_color = 'FFFFFF',
    background_color = '000000',
    no_epg_color = 'FFFFFF',
-   compact_title_color = 'FFFFFF',
-   compact_info_color = 'D8D8D8',
    border_color = '000000',
    message_text_color = 'FFFFFF',
 }
@@ -123,8 +119,6 @@ function M.derive_palette(accent)
       progress_bar_color = text_hex,
       background_color = M.rgb_to_bgr_hex(background),
       no_epg_color = text_hex,
-      compact_title_color = text_hex,
-      compact_info_color = 'D8D8D8',
       border_color = '000000',
       message_text_color = text_hex,
    }

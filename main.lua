@@ -42,6 +42,8 @@ local m3u        = require 'm3u'
 local xmltv      = require 'xmltv'
 local cache      = require 'cache'
 local program    = require 'program'
+local guide      = require 'guide'
+local layout     = require 'layout'
 local osd        = require 'osd'
 local logos      = require 'logos'
 local updater    = require 'updater'
@@ -73,19 +75,53 @@ local function log_notify(msg)
    mp_msg.info('mpv-epg: ', msg or '???')
 end
 
+-- Modal input section: arrow/wheel paging only while the full guide is open.
+local PAGE_SECTION = 'mpv-epg-guide-page'
+local page_section_lines = {}
+local page_section_enabled = false
+local function add_page_key(key, message)
+   if key and key ~= '' then
+      page_section_lines[#page_section_lines + 1] = key .. ' script-message ' .. message
+   end
+end
+add_page_key(config.key_page_prev, 'mpv-epg-page-prev')
+add_page_key(config.key_page_next, 'mpv-epg-page-next')
+add_page_key(config.key_wheel_prev, 'mpv-epg-page-prev')
+add_page_key(config.key_wheel_next, 'mpv-epg-page-next')
+if #page_section_lines > 0 then
+   mp.commandv('define-section', PAGE_SECTION,
+      table.concat(page_section_lines, '\n'), 'force')
+end
+local function set_page_keys_enabled(enabled)
+   if #page_section_lines == 0 then
+      return
+   end
+   enabled = not not enabled
+   if enabled == page_section_enabled then
+      return
+   end
+   page_section_enabled = enabled
+   if enabled then
+      mp.commandv('enable-section', PAGE_SECTION)
+   else
+      mp.commandv('disable-section', PAGE_SECTION)
+   end
+end
+
 local timer
 -------------------------------------------------------------------------------
 -- Application state
 -------------------------------------------------------------------------------
-local curr_program_list  = nil
+local curr_schedule = nil
 local curr_program_start = 0
 local curr_program_stop  = 0
 local program_is_visible = false
+local no_epg_visible = false
 local curr_show_mode = 2
 local curr_show_type = 'auto'
 local overlay_suppressed = false
-local curr_program_original = nil
-local curr_program_offset = 0
+local curr_guide_page = 1
+local curr_guide_pages = 1
 local epg
 local load_all_epg_cache
 -------------------------------------------------------------------------------
@@ -154,15 +190,61 @@ local function progressBar()
    })
 end
 
-local function update_bounds(start_bound, stop_bound)
-   if start_bound then
-      curr_program_start = start_bound
-      curr_program_stop = stop_bound
+local function update_overlay(w, h)
+   ov.res_x = w
+   ov.res_y = h
+   ov:update()
+end
+
+local function update_bounds(schedule)
+   if schedule and schedule.current then
+      curr_program_start = schedule.current.start_bound
+      curr_program_stop = schedule.current.stop_bound
+   end
+end
+
+local function render_no_epg_message(w, h)
+   local metrics = layout.metrics(config, w, h)
+   local fmts = '{\\an8\\fs%s\\b1\\1c&H%s&}%s'
+   ov.data = fmts:format(metrics.fonts.up_title,
+                         config.no_epg_color,
+                         msg_text.no_have_tv_program)
+end
+
+local function render_schedule_content(w, h)
+   if not curr_schedule then
+      return
+   end
+   local now_str = os.date('%Y%m%d%H%M')
+   if curr_show_mode == 4 then
+      ov.data = guide.render_compact(curr_schedule, config, {w = w, h = h}, now_str, {
+         channel = mp.get_property('media-title') or '',
+         msgs = msg_text,
+      })
+      curr_guide_pages = 1
+      curr_guide_page = 1
+   else
+      local text, pages = guide.render(curr_schedule, config, {
+         viewport = {w = w, h = h},
+         page = curr_guide_page,
+         channel = mp.get_property('media-title') or '',
+         msgs = msg_text,
+         now_str = now_str,
+         show_descriptions = curr_show_mode ~= 3,
+      })
+      curr_guide_pages = pages
+      if curr_guide_page > pages then
+         curr_guide_page = pages
+      end
+      if curr_guide_page < 1 then
+         curr_guide_page = 1
+      end
+      ov.data = text
    end
 end
 
 -- After preparing M3U and EPG data, find the channel programme and show it.
--- mode: 1 = manual detail, 2 = full detail, 3 = light, 4 = compact now playing
+-- mode: 1/2 full guide, 3 light guide (no descriptions), 4 compact now playing
 -- show_type: 'auto' or 'manual'
 local function show_epg(mode, show_type)
   if not epg:ready() or not epg:is_m3u() then
@@ -180,13 +262,9 @@ local function show_epg(mode, show_type)
   local search_variants = epg:search_variants(
      mp.get_property('media-title'),
      mp.get_property('stream-open-filename'))
-
-  local w, h = mp.get_osd_size()
   local prog_ctx = {
      config = config,
-     msgs = msg_text,
      tvg_shift = epg:time_shift(),
-     viewport = {w = w, h = h},
   }
 
   -- use index file cache for dynamically EPG load
@@ -201,25 +279,22 @@ local function show_epg(mode, show_type)
                   if from and to then
                      local tvdata,
                            aliase = cache.load(filename, from, to, log)
-                     local result, cstart, cstop =
-                         program.get_tv_programm(tvdata, channelID, mode, prog_ctx)
+                     local result = program.get_schedule(tvdata, channelID, prog_ctx)
                      if result then
                         data = result
-                        update_bounds(cstart, cstop)
+                        update_bounds(result)
                         break
                      end
-                     result, cstart, cstop =
-                         program.get_tv_programm(aliase, channelID, mode, prog_ctx)
+                     result = program.get_schedule(aliase, channelID, prog_ctx)
                      if result then
                         data = result
-                        update_bounds(cstart, cstop)
+                        update_bounds(result)
                         break
                      end
                   end
                end
            end
         end
-        ---
         if data then
            break
         end
@@ -231,11 +306,10 @@ local function show_epg(mode, show_type)
      for _, channelID in ipairs(search_variants) do
         if channelID and epg.caches then
            for _, tvdata in pairs(epg.caches) do
-               local result, cstart, cstop =
-                   program.get_tv_programm(tvdata, channelID, mode, prog_ctx)
+               local result = program.get_schedule(tvdata, channelID, prog_ctx)
                if result then
                   data = result
-                  update_bounds(cstart, cstop)
+                  update_bounds(result)
                   break
                end
            end
@@ -245,11 +319,10 @@ local function show_epg(mode, show_type)
         end
         if channelID and epg.caches_alias then
            for _, tvdata in pairs(epg.caches_alias) do
-               local result, cstart, cstop =
-                   program.get_tv_programm(tvdata, channelID, mode, prog_ctx)
+               local result = program.get_schedule(tvdata, channelID, prog_ctx)
                if result then
                   data = result
-                  update_bounds(cstart, cstop)
+                  update_bounds(result)
                   break
                end
            end
@@ -259,63 +332,40 @@ local function show_epg(mode, show_type)
         end
      end
   end
-  ---
-  local mode_manual  = 1
-  local mode_auto    = 2
-  local mode_light   = 3
-  local mode_compact = 4
-  local detail_level
-  if show_type == 'auto' then
-     detail_level = config.auto_show_details + 1
-  elseif show_type == 'manual' then
-     detail_level = config.manual_show_details + 1
-  end
 
+  local w, h = mp.get_osd_size()
   if not data then
-     local fmts = '{\\an8\\fs%s\\b1\\1c&H%s&}%s'
-     ov.data = fmts:format(config.no_epg_size,
-                           config.no_epg_color,
-                           msg_text.no_have_tv_program)
+     render_no_epg_message(w, h)
      ui.ass.text = ''
-     curr_program_list = nil
-     curr_program_original = nil
-     curr_program_offset = 0
+     curr_schedule = nil
+     curr_guide_page = 1
+     curr_guide_pages = 1
      program_is_visible = false
+     no_epg_visible = true
      curr_program_start = 0
      curr_program_stop  = 0
+     set_page_keys_enabled(false)
   else
-     if mode == mode_manual then
-        local table_slice = {
-            table.unpack(data, 1, detail_level) -- luacheck: ignore
-        }
-        ov.data = program.program_concat(table_slice, config)
-     elseif mode == mode_auto or mode == mode_compact then
-        ov.data = program.program_concat(data, config)
-     elseif mode == mode_light then
-        local light_slice = { data[2], data[3] }
-        ov.data = program.program_concat(light_slice, config)
-     else
-        ov.data = program.program_concat(data, config)
-     end
+     curr_schedule = data
      curr_show_mode = mode
      curr_show_type = show_type
-     curr_program_list = data
-     curr_program_original = {}
-     for i, v in ipairs(data) do
-        curr_program_original[i] = v
-     end
-     curr_program_offset = 0
+     curr_guide_page = 1
+     curr_guide_pages = 1
+     render_schedule_content(w, h)
      program_is_visible = true
+     no_epg_visible = false
+     set_page_keys_enabled(mode ~= 4)
   end
-  local w2, h2 = mp.get_osd_size()
   progressBar()
-  mp.set_osd_ass(w2, h2, ui.ass.text)
-  ov:update()
+  mp.set_osd_ass(w, h, ui.ass.text)
+  update_overlay(w, h)
   if config.auto_close_program then
      timer = mp.add_timeout(config.auto_close_duration, function()
          timer = nil
          ov:remove()
          program_is_visible = false
+         no_epg_visible = false
+         set_page_keys_enabled(false)
          mp.set_osd_ass(0, 0, '')
      end)
   end
@@ -331,7 +381,7 @@ local function refresh_after_epg_update()
          timer:kill()
          timer = nil
       end
-   elseif curr_program_list == nil and config.auto_show_program
+   elseif curr_schedule == nil and config.auto_show_program
           and not overlay_suppressed then
       show_epg(config.auto_show_mode, 'auto')
    end
@@ -358,22 +408,14 @@ epg = epg_manager.new({
    end,
 })
 -------------------------------------------------------------------------------
--- Scroll TV programs (compact mode opens the full schedule first)
+-- Page through the full guide (compact mode opens the full schedule first)
 -------------------------------------------------------------------------------
 local function render_scrolled()
-   local src = curr_program_original or curr_program_list or {}
-   curr_program_offset = math.max(0, math.min(curr_program_offset,
-                                             math.max(0, #src - 1)))
-   local list = {}
-   for i = curr_program_offset + 1, #src do
-      list[#list + 1] = src[i]
-   end
-   curr_program_list = list
-   ov.data = program.program_concat(list, config)
    progressBar()
    local w, h = mp.get_osd_size()
+   render_schedule_content(w, h)
    mp.set_osd_ass(w, h, ui.ass.text)
-   ov:update()
+   update_overlay(w, h)
    program_is_visible = true
 end
 
@@ -386,29 +428,15 @@ local function scroll_programm(delta)
       end
       return
    end
-   if not curr_program_list then
-      return
-   end
-   if not curr_program_original then
-      curr_program_original = {}
-      for i, v in ipairs(curr_program_list) do
-         curr_program_original[i] = v
-      end
-      curr_program_offset = 0
-   end
-   if #curr_program_list == 0 then
-      show_epg(2, 'manual')
-      if timer then
-         timer:kill()
-         timer = nil
-      end
+   if not curr_schedule then
       return
    end
    if timer then
       timer:kill()
       timer = nil
    end
-   curr_program_offset = curr_program_offset + delta
+   curr_guide_page = math.max(1,
+      math.min(curr_guide_pages or 1, (curr_guide_page or 1) + delta))
    render_scrolled()
 end
 
@@ -527,9 +555,11 @@ local function hide_overlay(suppress)
    end
    ui:clear()
    program_is_visible = false
-   curr_program_list = {}
-   curr_program_original = nil
-   curr_program_offset = 0
+   no_epg_visible = false
+   curr_schedule = nil
+   curr_guide_page = 1
+   curr_guide_pages = 1
+   set_page_keys_enabled(false)
    if suppress then
       overlay_suppressed = true
    end
@@ -541,14 +571,12 @@ if config.key_close_program then
    end)
 end
 ---
-if config.key_show_toggle then
-   mp.add_key_binding(config.key_show_toggle, function()
-       local full_visible = program_is_visible and curr_show_type == 'manual'
-           and curr_show_mode == config.manual_show_mode
-       if full_visible then
+if config.key_guide_toggle then
+   mp.add_key_binding(config.key_guide_toggle, function()
+       local guide_visible = program_is_visible and curr_show_mode ~= 4
+       if guide_visible then
           hide_overlay(true)
        else
-          -- force ignore timer for toggle key
           show_epg(config.manual_show_mode, 'manual')
           if timer then
              timer:kill()
@@ -558,24 +586,10 @@ if config.key_show_toggle then
    end)
 end
 ---
-if config.key_show_program then
-   mp.add_key_binding(config.key_show_program, function()
-       show_epg(config.manual_show_mode, 'manual')
-   end)
-end
----
 if config.key_show_now then
    mp.add_key_binding(config.key_show_now, function()
        show_epg(4, 'manual')
    end)
-end
----
-if config.key_scroll_program then
-   mp.add_key_binding(config.key_scroll_program, next_programms)
-end
----
-if config.key_scroll_back_program then
-   mp.add_key_binding(config.key_scroll_back_program, prev_programms)
 end
 ---
 if config.key_preload_epg then
@@ -589,14 +603,16 @@ end
 if config.key_help then
    mp.add_key_binding(config.key_help, function()
        mp.osd_message(string.format(
-          'mpv-epg: %s guide | %s toggle | %s now | %s/%s scroll | %s update | %s preload | %s close | %s help',
-          config.key_show_program or '-', config.key_show_toggle or '-',
-          config.key_show_now or '-', config.key_scroll_program or '-',
-          config.key_scroll_back_program or '-', config.key_update_epg or '-',
-          config.key_preload_epg or '-', config.key_close_program or '-',
-          config.key_help or '-'), 5)
+          'mpv-epg: %s guide | %s now | %s/%s or %s/%s page | %s update | %s preload | %s close | %s help',
+          config.key_guide_toggle or '-', config.key_show_now or '-',
+          config.key_page_prev or '-', config.key_page_next or '-',
+          config.key_wheel_prev or '-', config.key_wheel_next or '-',
+          config.key_update_epg or '-', config.key_preload_epg or '-',
+          config.key_close_program or '-', config.key_help or '-'), 5)
    end)
 end
+mp.register_script_message('mpv-epg-page-prev', prev_programms)
+mp.register_script_message('mpv-epg-page-next', next_programms)
 -------------------------------------------------------------------------------
 -- Check all loaded files if is IPTV M3U playlist, load him and handle
 -------------------------------------------------------------------------------
@@ -619,14 +635,21 @@ end)
 -------------------------------------------------------------------------------
 -- If window size changed resize progress bar and clock, every 1 sec check it
 -------------------------------------------------------------------------------
-local wx
+local wx, wh
 mp.add_periodic_timer(1, function()
   local ww, hh = mp.get_osd_size()
-  if ww ~= wx and program_is_visible then
+  if (ww ~= wx or hh ~= wh) and (program_is_visible or no_epg_visible)
+     and ww and ww > 0 then
      progressBar()
+     if curr_schedule then
+        render_schedule_content(ww, hh)
+     elseif no_epg_visible then
+        render_no_epg_message(ww, hh)
+     end
+     update_overlay(ww, hh)
      mp.set_osd_ass(ww, hh, ui.ass.text)
-     wx = ww
   end
+  wx, wh = ww, hh
 end)
 -------------------------------------------------------------------------------
 -- If tv program visible update clock, progress bar and percent value for title
@@ -649,47 +672,10 @@ mp.add_periodic_timer(config.update_progress_duration, function()
          end
       else
          local w, h = mp.get_osd_size()
-         local percent = progressBar()
-         -- first element can be empty, take next element with current program
-         local id = 1
-         if curr_program_list[1] and #curr_program_list[1] == 0 then
-            id = id + 1
-         end
-         if curr_program_list[id] then
-            local detail_level
-            if curr_show_type == 'auto' then
-               detail_level = config.auto_show_details + 1
-            elseif curr_show_type == 'manual' then
-               detail_level = config.manual_show_details + 1
-            end
-
-            local title, ch =
-            curr_program_list[id]:gsub('%(%d+%.%d+%%%)', function()
-               return '(' .. percent .. '%)'
-            end, 1)
-            if ch == 1 then -- only one replace can be
-               curr_program_list[id] = title
-               if curr_program_original then
-                  local src_idx = curr_program_offset + id
-                  if curr_program_original[src_idx] then
-                     curr_program_original[src_idx] = title
-                  end
-               end
-               if curr_show_mode == 1 then
-                  local table_slice = {
-                      table.unpack(curr_program_list, 1, detail_level) -- luacheck: ignore
-                  }
-                  ov.data = program.program_concat(table_slice, config)
-               elseif curr_show_mode == 2 then
-                  ov.data = program.program_concat(curr_program_list, config)
-               elseif curr_show_mode == 3 then
-                  local light_slice = { curr_program_list[2], curr_program_list[3] }
-                  ov.data = program.program_concat(light_slice, config)
-               else
-                  ov.data = program.program_concat(curr_program_list, config)
-               end
-               ov:update()
-            end
+         progressBar()
+         if curr_schedule then
+            render_schedule_content(w, h)
+            update_overlay(w, h)
          end
          mp.set_osd_ass(w, h, ui.ass.text)
       end
@@ -700,7 +686,7 @@ end
 -- Dynamic theme watcher: detect KDE/portal/env accent changes and repaint
 -------------------------------------------------------------------------------
 theme.watch(config, mp.add_periodic_timer, function()
-   if program_is_visible and curr_program_list then
+   if program_is_visible and curr_schedule then
       local had_timer = timer
       show_epg(curr_show_mode, curr_show_type)
       if not had_timer and timer then

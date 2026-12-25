@@ -6,196 +6,195 @@ local theme = require 'theme'
 
 local M = {}
 
-M.defaults =
-{
-   -- key binding -------------------------------------------------------------
-   key_update_epg     = 'F5', -- manual upgrade EPG for current playlist
-   key_preload_epg    = 'F6', -- manual load all tv cache and try find channel
-   key_show_program   = 'h',  -- general show tv program information
-   key_show_toggle    = 'y',  -- works like key_show_program but as switcher
-   key_show_now       = 'c',  -- show compact now playing overlay
-   key_scroll_program = 'n',  -- scroll down current tv channel information
-   key_scroll_back_program = 'k', -- scroll up current tv channel information
-   key_help           = 'F1', -- show key help via mpv OSD
-   key_close_program  = 'esc',-- manual close tv information
-   -- manual show by update, preload, show, switch (scroll ignore it) ---------
-   manual_show_mode   = 2,    -- mode 1 == manual detail, mode 2 == full detail
-   manual_show_details= 2,    -- number programs if manual_show_mode == 1
-   -- auto show ---------------------------------------------------------------
-   auto_show_program  = true, -- show tv program if tv channel opened, changed
-   auto_show_mode     = 4,    -- 1 == manual detail, 2 == full detail,
-                              -- 3 == light mode, 4 == compact now playing
-   auto_show_details  = 2,    -- number programs if auto_show_mode == 1
-   -- auto close --------------------------------------------------------------
-   auto_close_program = true, -- autoclose tv program (scroll,toggle ignored it)
-   auto_close_duration= 5,    -- sec to close tv program (scroll,toggle ignored it)
-   -- compact now playing (auto_show_mode == 4) -------------------------------
-   compact_position      = 'top_left', -- top_left, top_right, bottom_left, bottom_right
-   compact_margin        = 24,         -- distance in pixels from the screen corner
-   compact_title_size    = '30',       -- current program title font size
-   compact_title_color   = 'FFFFFF',   -- fallback; palette from theme.lua
-   compact_info_size     = '18',       -- time and percent font size
-   compact_info_color    = 'D8D8D8',   -- fallback; palette from theme.lua
-   -- dynamic theme / colors ---------------------------------------------------
-   theme = 'auto',                  -- auto | fallback
-   theme_accent = '',               -- optional fixed accent '#RRGGBB' or 'R,G,B'
-   theme_env = 'MPV_EPG_ACCENT',    -- env var with accent '#RRGGBB' for auto mode
-   theme_kdeglobals = '',           -- optional path to kdeglobals, '' = auto
-   theme_refresh_interval = 2,      -- sec between accent change checks, 0 = off
-   theme_portal_interval = 15,      -- sec between XDG portal accent rechecks
-   -- channel logos (mpv-mpris / KDE Connect artwork) ---------------------------
-   logo_enabled = true,             -- download tvg-logo and set cover-art-files
-   logo_cache_dir = '',             -- default: ~/.cache/mpv-logos (XDG_CACHE_HOME)
-   -- update progress ---------------------------------------------------------
-   update_visual_progress = true,-- enable redraw clock, progress bar / percent
-   update_progress_duration = 5, -- sec to update clock, progress bar / percent
-   -- time correction ---------------------------------------------------------
-   force_time_shift   = 0,     -- you time shift in hours, for example: 4 or -4
-   ignore_tvg_shift   = true,  -- dont use additional shift time for EPG (in m3u data)
-   ignore_time_zone   = false, -- if need directly use EPG time as local time (in epg data)
-   -- special -----------------------------------------------------------------
-   ignore_noepg_m3u   = true, -- ignore playlist if M3U not contains EPG link
-   -- system depend configuration ---------------------------------------------
-   zip_software = 1,               -- 1 == gzip, 2 == 7-Zip
-   curl_path    = '/usr/bin/curl', -- set fullpath to you curl installation
-   zip_path     = '/usr/bin/gzip', -- set fullpath to you zip installation
-   -- auto update cache -------------------------------------------------------
-   auto_cache_refresh = true,   -- background refresh of stale EPG cache
-   cache_refresh_days = 2,      -- set days before refresh
-   ----------------------------------------------------------------------------
-   -- visual/style, colors and font sizes (! use BGR colors, not RGB !)
-   ----------------------------------------------------------------------------
-   -- current tv program  --
-   -------------------------
-   title_color       = 'FFFFFF', -- fallback; accent text from theme.lua
-   title_size        = '50',     -- now playing title font size
-   description_color = 'D8D8D8', -- now playing description color
-   description_size  = '25',     -- now playing description size
-   progress_size     = '40',     -- percentual progress font size
-   -------------------------
-   -- upcoming tv program --
-   -------------------------
-   upcoming_color       = 'FFFFFF',  -- upcoming title color
-   upcoming_time_size   = '25',      -- upcoming broadcast time font size
-   upcoming_title_size  = '35',      -- upcoming broadcast title font size
-   upcoming_description_color = 'BFBFBF', -- this day description color
-   upcoming_description_size  = '17',     -- this day description size
-   -------------------------
-   -- tomorrow tv program --
-   -------------------------
-   tomorrow_prefix_color = 'FFFFFF', -- next day notice message color
-   tomorrow_prefix_size  = '25',     -- next day notice message size
-   -------------------------
-   --  top bar and clock  --
-   -------------------------
-   clock = true,                  -- enable/disable clock on top right
-   clock_color = 'FFFFFF',        -- clock color on top right side
-   clock_bold  = true,            -- set false if clock outside screen
-   progress_bar_color = 'FFFFFF', -- progress bar line color
-   -------------------------
-   -- darkness background --
-   -------------------------
-   background = true,            -- enable/disable background filling
-   background_opacity = '40',    -- allow 10,20,30,40,50,60,70,80,90 opacity
-   background_color   = '000000',-- fallback; accent-tinted from theme.lua
-   border_color       = '000000',-- outline color for overlay text
-   -------------------------
-   --  background height  --
-   -------------------------
-   background_for_info  = '25',   -- background height for information messages
-   background_for_light = '0.2',  -- background height only for light mode (0 to 1)
-   --------------------------
-   --  message no tv info  --
-   --------------------------
-   no_epg_color = 'FFFFFF',   -- fallback; accent text from theme.lua
-   no_epg_size  = '25',       -- no EPG message font size
-   message_text_color = 'FFFFFF', -- info banner text color
-   --------------------------
-   --    visual brakets    --
-   --------------------------
-   brakets = true,            -- on/off brakets for clock and percent progress
-   --------------------------
-   --  progress percents   --
-   --------------------------
-   progress_percentages=true, -- on/off percent or progress in top title
-   --------------------------
-   --   playinfo style     --
-   --------------------------
-   top_title_playinfo_style=1, -- 1 -- time + percent in right
-                               -- 2 -- time + percent in left
-                               -- 3 -- time + percent under top title
-   --------------------------
-   --   cache load modes   --
-   --------------------------
-   all_cache_in_memory = false, -- on/off store all EPG cache in RAM
-                                -- false - if you EPG large, use with index file
-                                -- true  - if you EPG small, use just cache file
+M.defaults = {
+    -- Hotkeys ----------------------------------------------------------------
+    key_update_epg          = 'F5',
+    key_preload_epg         = 'F6',
+    key_guide_toggle        = 'TAB',
+    key_show_now            = 'c',
+    key_page_prev           = 'UP',
+    key_page_next           = 'DOWN',
+    key_wheel_prev          = 'WHEEL_UP',
+    key_wheel_next          = 'WHEEL_DOWN',
+    key_help                = 'F1',
+    key_close_program       = 'esc',
+
+    -- Overlay behavior -------------------------------------------------------
+    manual_show_mode         = 2,    -- 1/2 full guide, 3 light, 4 compact now
+    auto_show_program        = true,
+    auto_show_mode           = 4,    -- 1/2 full guide, 3 light, 4 compact now
+    auto_close_program       = true,
+    auto_close_duration      = 5,
+    update_visual_progress   = true,
+    update_progress_duration = 5,
+
+    -- Compact now-playing overlay --------------------------------------------
+    compact_position      = 'top_left',
+
+    -- Language and dynamic accent theme --------------------------------------
+    language                 = 'auto',
+    theme                    = 'auto',
+    theme_accent             = '',
+    theme_env                = 'MPV_EPG_ACCENT',
+    theme_kdeglobals         = '',
+    theme_refresh_interval   = 2,
+    theme_portal_interval    = 15,
+
+    -- Channel logos ----------------------------------------------------------
+    logo_enabled   = true,
+    logo_cache_dir = '',
+
+    -- EPG cache and time -----------------------------------------------------
+    force_time_shift    = 0,
+    ignore_tvg_shift    = true,
+    ignore_time_zone    = false,
+    ignore_noepg_m3u    = true,
+    auto_cache_refresh  = true,
+    cache_refresh_days  = 2,
+    all_cache_in_memory = false,
+
+    -- External tools ---------------------------------------------------------
+    zip_software = 1,
+    curl_path    = '/usr/bin/curl',
+    zip_path     = '/usr/bin/gzip',
+
+    -- Typography, colors and layout (colors are BGR hex fallbacks) -----------
+    font_size                  = 19,
+    title_color                = 'FFFFFF',
+    description_color          = 'D8D8D8',
+    upcoming_color             = 'FFFFFF',
+    upcoming_description_color = 'BFBFBF',
+    tomorrow_prefix_color      = 'FFFFFF',
+    clock                      = true,
+    clock_color                = 'FFFFFF',
+    clock_bold                 = true,
+    progress_bar_color         = 'FFFFFF',
+    background                 = true,
+    background_opacity         = '40',
+    background_color           = '000000',
+    border_color               = '000000',
+    background_for_info        = '25',
+    background_for_light       = '0.2',
+    no_epg_color               = 'FFFFFF',
+    message_text_color         = 'FFFFFF',
 }
 
-M.translations =
-{
-    ['en_US.UTF-8'] =
-    {
-       no_desctiption    = 'No description';
-       failed_create_dir = 'Failed create template directory';
-       found_channel     = 'Found TV channel';
-       found_stream      = 'Found stream';
-       found_epg_source  = 'Found TV program source';
-       found_cache       = 'Found cache';
-       skip_download     = 'Skip download';
-       unpack_tv_program = 'Unpack TV program';
-       parse_tv_program  = 'Parse TV program';
-       failed_parse_tv_program = "Failed parce TV program";
-       save_tv_to_cache  = 'Save TV program cache';
-       load_tv_cache     = 'Load TV cache';
-       load_tv_cache_index = 'Load TV cache index';
-       generate_cache_index= 'Generate TV cache index';
-       expired_cache     = 'Cache expired, refreshing';
-       tomorrow          = 'Tomorrow';
-       skip              = 'Skip';
-       download_tv_program = 'Download TV program';
-       failed_get_data_from = 'Failed get data from';
-       cache_allready_loaded = 'Cache allready loaded';
-       cache_index_allready_loaded = 'Cache index allready loaded';
-       no_have_cache     = 'No have cache for preload';
-       no_have_tv_program= 'No have TV program for this channel';
-       no_have_variable_linux   = "No have 'HOME' envilopment variable (Linux)";
-       no_have_variable_windows = "No have 'LOCALAPPDATA' envilopment variable (Windows)";
-       no_have_url_to_update_epg   = "The playlist does not have an EPG update link";
-    };
+M.translations = {
+    ['en_US.UTF-8'] = {
+        no_desctiption      = 'No description',
+        failed_create_dir   = 'Failed to create cache directory',
+        found_channel       = 'Found TV channel',
+        found_stream        = 'Found stream',
+        found_epg_source    = 'Found TV program source',
+        found_cache         = 'Found cache',
+        skip_download       = 'Skip download',
+        unpack_tv_program   = 'Unpack TV program',
+        parse_tv_program    = 'Parse TV program',
+        failed_parse_tv_program = 'Failed to parse TV program',
+        save_tv_to_cache    = 'Save TV program cache',
+        load_tv_cache       = 'Load TV cache',
+        load_tv_cache_index = 'Load TV cache index',
+        generate_cache_index = 'Generate TV cache index',
+        expired_cache       = 'Cache expired, refreshing',
+        day_today           = 'Today',
+        now_label           = 'NOW',
+        remaining_prefix    = '',
+        remaining_suffix    = 'left',
+        tomorrow            = 'Tomorrow',
+        skip                = 'Skip',
+        download_tv_program = 'Download TV program',
+        failed_get_data_from = 'Failed to get data from',
+        cache_allready_loaded = 'Cache already loaded',
+        cache_index_allready_loaded = 'Cache index already loaded',
+        no_have_cache       = 'No cache for preload',
+        no_have_tv_program  = 'No TV program for this channel',
+        no_have_variable_linux   = "Missing 'HOME' environment variable (Linux)",
+        no_have_variable_windows = "Missing 'LOCALAPPDATA' environment variable (Windows)",
+        no_have_url_to_update_epg = 'The playlist does not have an EPG update link',
+        hint_scroll         = 'scroll',
+        hint_now            = 'now',
+        hint_close          = 'close',
+        hint_or             = 'or',
+        hint_wheel          = 'Wheel',
+    },
+    ['de_DE.UTF-8'] = {
+        no_desctiption      = 'Keine Beschreibung',
+        failed_create_dir   = 'Cache-Verzeichnis konnte nicht erstellt werden',
+        found_channel       = 'TV-Sender gefunden',
+        found_stream        = 'Stream gefunden',
+        found_epg_source    = 'EPG-Quelle gefunden',
+        found_cache         = 'Cache gefunden',
+        skip_download       = 'Download übersprungen',
+        unpack_tv_program   = 'TV-Programm entpacken',
+        parse_tv_program    = 'TV-Programm parsen',
+        failed_parse_tv_program = 'TV-Programm konnte nicht geparst werden',
+        save_tv_to_cache    = 'TV-Programm-Cache speichern',
+        load_tv_cache       = 'TV-Cache laden',
+        load_tv_cache_index = 'TV-Cache-Index laden',
+        generate_cache_index = 'TV-Cache-Index erzeugen',
+        expired_cache       = 'Cache abgelaufen, aktualisiere',
+        day_today           = 'Heute',
+        now_label           = 'JETZT',
+        remaining_prefix    = 'noch',
+        remaining_suffix    = '',
+        tomorrow            = 'Morgen',
+        skip                = 'Übersprungen',
+        download_tv_program = 'TV-Programm herunterladen',
+        failed_get_data_from = 'Daten konnten nicht geladen werden von',
+        cache_allready_loaded = 'Cache bereits geladen',
+        cache_index_allready_loaded = 'Cache-Index bereits geladen',
+        no_have_cache       = 'Kein Cache zum Vorladen',
+        no_have_tv_program  = 'Keine TV-Programme für diesen Sender',
+        no_have_variable_linux   = "Umgebungsvariable 'HOME' fehlt (Linux)",
+        no_have_variable_windows = "Umgebungsvariable 'LOCALAPPDATA' fehlt (Windows)",
+        no_have_url_to_update_epg = 'Die Playlist enthält keinen EPG-Aktualisierungslink',
+        hint_scroll         = 'blättern',
+        hint_now            = 'jetzt',
+        hint_close          = 'schließen',
+        hint_or             = 'oder',
+        hint_wheel          = 'Mausrad',
+    },
 }
+
+local function pick_messages(language)
+    local lang = language
+    if type(lang) ~= 'string' or lang == '' or lang == 'auto' then
+        local env = (os.getenv('LC_ALL') or os.getenv('LC_MESSAGES')
+                     or os.getenv('LANG') or ''):lower()
+        lang = env:match('^de') and 'de' or 'en'
+    end
+    lang = tostring(lang):lower()
+    if lang:match('^de') then
+        return M.translations['de_DE.UTF-8']
+    end
+    return M.translations['en_US.UTF-8']
+end
 
 function M.load(mp_msg)
-   local config = {}
-   for name, value in pairs(M.defaults) do
-      config[name] = value
-   end
+    local config = {}
+    for name, value in pairs(M.defaults) do
+        config[name] = value
+    end
 
-   -- Overloads default values from external config
-   local overrides = {}
-   local success, external_conf = pcall(require, 'config')
-   if success and type(external_conf) == 'table' then
-      for name, value in pairs(external_conf) do
-         if config[name] ~= nil then
-            config[name] = value
-            overrides[name] = value
-         end
-      end
-   else
-      mp_msg.warn('mpv-epg: Ignore config.lua -> ', external_conf or '')
-   end
+    -- Merge user configuration from the single config.lua table.
+    local overrides = {}
+    local success, user_config = pcall(require, 'config')
+    if success and type(user_config) == 'table' then
+        for name, value in pairs(user_config) do
+            if config[name] ~= nil then
+                config[name] = value
+                overrides[name] = value
+            end
+        end
+    else
+        mp_msg.warn('mpv-epg: Ignore config.lua -> ', user_config or '')
+    end
 
-   config.cache_file_head = 'mpv-epg-CACHE'
-   if config.auto_show_details <= 0 then
-      config.auto_show_details = 1
-   end
-   if config.manual_show_details <= 0 then
-      config.manual_show_details = 1
-   end
-   config._theme_overrides = overrides
-   theme.apply(config, overrides)
+    config.cache_file_head = 'mpv-epg-CACHE'
+    config._theme_overrides = overrides
+    theme.apply(config, overrides)
 
-   return config, M.translations['en_US.UTF-8']
+    return config, pick_messages(config.language)
 end
 
 return M

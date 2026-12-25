@@ -10,49 +10,55 @@ package.loaded['config'] = nil
 local config, msgs = settings.load(mp_msg)
 h.eq(config.auto_show_mode, 4, 'default auto_show_mode is compact')
 h.eq(config.compact_position, 'top_left', 'default compact position')
-h.eq(config.compact_margin, 24, 'default compact margin')
 h.eq(config.cache_file_head, 'mpv-epg-CACHE', 'cache header')
-h.eq(config.auto_show_details, 2, 'auto details default')
-h.eq(config.manual_show_details, 2, 'manual details default')
 h.eq(config.auto_cache_refresh, true, 'background EPG refresh enabled by default')
 h.eq(config.theme, 'auto', 'default theme auto')
 h.eq(config.theme_refresh_interval, 2, 'default theme refresh interval')
 h.eq(config.theme_env, 'MPV_EPG_ACCENT', 'default accent env var')
 h.eq(config.logo_enabled, true, 'channel logos enabled by default')
 h.eq(config.logo_cache_dir, '', 'default logo cache dir empty (resolved automatically)')
-h.eq(config.key_show_program, 'h', 'key h: full guide')
-h.eq(config.key_show_toggle, 'y', 'key y: toggle full guide')
+h.eq(config.key_guide_toggle, 'TAB', 'key TAB: full guide on/off')
 h.eq(config.key_show_now, 'c', 'key c: compact now playing')
-h.eq(config.key_scroll_program, 'n', 'key n: next programme')
-h.eq(config.key_scroll_back_program, 'k', 'key k: previous programme')
+h.eq(config.key_page_prev, 'UP', 'key UP: previous page (modal)')
+h.eq(config.key_page_next, 'DOWN', 'key DOWN: next page (modal)')
+h.eq(config.key_wheel_prev, 'WHEEL_UP', 'wheel up: previous page (modal)')
+h.eq(config.key_wheel_next, 'WHEEL_DOWN', 'wheel down: next page (modal)')
 h.eq(config.key_update_epg, 'F5', 'key F5: refresh EPG')
 h.eq(config.key_preload_epg, 'F6', 'key F6: preload EPG caches')
 h.eq(config.key_help, 'F1', 'key F1: help')
 h.eq(config.key_close_program, 'esc', 'key esc: close overlay')
 h.ok(type(config.title_color) == 'string' and #config.title_color == 6,
      'resolved title color is six hex digits')
-h.ok(type(msgs) == 'table' and msgs.tomorrow == 'Tomorrow', 'english messages available')
+h.ok(type(msgs) == 'table' and type(msgs.tomorrow) == 'string', 'messages available')
+h.eq(config.language, 'auto', 'language defaults to auto')
+h.eq(config.font_size, 19, 'single font size default')
+h.eq(settings.defaults.compact_margin, nil, 'no separate compact margin key')
+h.eq(settings.defaults.compact_title_size, nil, 'no separate compact title size key')
+h.eq(settings.defaults.compact_info_size, nil, 'no separate compact info size key')
+h.eq(settings.defaults.title_size, nil, 'no separate guide title size key')
+h.eq(settings.defaults.upcoming_title_size, nil, 'no separate upcoming title size key')
+h.eq(settings.defaults.description_size, nil, 'no separate description size key')
+h.eq(settings.defaults.no_epg_size, nil, 'no separate no-epg size key')
+h.eq(settings.defaults.compact_title_color, nil, 'no separate compact title color key')
+h.eq(settings.defaults.compact_info_color, nil, 'no separate compact info color key')
 h.eq(package.loaded['config'].title_color, nil,
      'shipped config.lua leaves colors to dynamic theme')
 h.eq(settings.defaults.key_update_epg, 'F5', 'built-in default F5')
 h.eq(settings.defaults.key_show_now, 'c', 'built-in default c')
+h.eq(settings.defaults.key_guide_toggle, 'TAB', 'built-in guide toggle TAB')
 h.ok(type(settings.defaults) == 'table', 'settings exposes defaults')
 
--- Overrides from config.lua, unknown keys ignored, invalid details clamped
+-- Overrides from config.lua, unknown keys ignored
 local real_config = package.loaded['config']
 package.loaded['config'] = {
    compact_position = 'bottom_right',
    auto_show_mode = 2,
-   auto_show_details = 0,
-   manual_show_details = -3,
    unknown_key = 'ignored',
    cache_file_head = 'ignored-too',
 }
 local merged = settings.load(mp_msg)
 h.eq(merged.compact_position, 'bottom_right', 'user compact_position override')
 h.eq(merged.auto_show_mode, 2, 'user auto_show_mode override')
-h.eq(merged.auto_show_details, 1, 'auto_show_details clamped to >= 1')
-h.eq(merged.manual_show_details, 1, 'manual_show_details clamped to >= 1')
 h.eq(merged.unknown_key, nil, 'unknown config keys ignored')
 h.eq(merged.cache_file_head, 'mpv-epg-CACHE', 'cache header not overridable')
 
@@ -70,6 +76,21 @@ package.loaded['config'] = { theme = 'fallback', title_color = '123456' }
 local override_cfg = settings.load(mp_msg)
 h.eq(override_cfg.title_color, '123456', 'explicit config.lua color overrides palette')
 h.eq(override_cfg.description_color, 'D8D8D8', 'other colors still come from palette')
+
+-- Explicit language selection and message tables
+package.loaded['config'] = { language = 'en' }
+local cfg_en, msgs_en = settings.load(mp_msg)
+h.eq(cfg_en.language, 'en', 'language override en kept')
+h.eq(msgs_en.tomorrow, 'Tomorrow', 'English messages selected')
+h.eq(msgs_en.day_today, 'Today', 'English today label')
+h.eq(msgs_en.hint_scroll, 'scroll', 'English scroll hint')
+package.loaded['config'] = { language = 'de' }
+local cfg_de, msgs_de = settings.load(mp_msg)
+h.eq(cfg_de.language, 'de', 'language override de kept')
+h.eq(msgs_de.tomorrow, 'Morgen', 'German messages selected')
+h.eq(msgs_de.day_today, 'Heute', 'German today label')
+h.eq(msgs_de.no_desctiption, 'Keine Beschreibung', 'German no-description text')
+h.eq(msgs_de.hint_scroll, 'blättern', 'German scroll hint')
 
 package.loaded['config'] = real_config
 h.report('test_config', t0)

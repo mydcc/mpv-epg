@@ -11,11 +11,18 @@ full schedule including upcoming programmes is available on demand by key.
 ## Features
 
 - Compact "now playing" overlay on channel switch (`auto_show_mode = 4`):
-  current programme only, no full-screen background; position configurable
-  (top/bottom, left/right).
-- Full schedule with descriptions for today and tomorrow: press `h`, `y` or
-  `n`; the compact now-playing overlay is also available on demand with `c`,
-  and `F1` shows the active key bindings.
+  text only without background panel or accent bar: large accent programme
+  title left, channel and time range right (`SAT.1 · 22:25–00:45`), plus a
+  compact top OSD progress bar and clock; no description, percentage or
+  remaining time. Corner (top/bottom, left/right) configurable.
+- Full guide with descriptions for today and tomorrow: one `JETZT` hero
+  header (channel, date, time range, remaining time, large accent title,
+  two-line description), paged programme rows with time column, title and
+  two-line description, day separators, alternating bands, footer key hints
+  and page indicator. Typography is enlarged and readable (at 1080p: guide
+  title 51 px, upcoming title 36 px, body/day/footer 30 px). `TAB` toggles it,
+  `c` shows the compact now-playing overlay on demand, and `F1` shows the
+  active key bindings.
 - Dynamic accent colours derived from the system accent colour (XDG desktop
   portal or KDE `kdeglobals`), with live updates when the accent changes.
 - Channel logos (`tvg-logo`): downloaded asynchronously into a cache directory
@@ -70,23 +77,23 @@ mpv --hwdec https://example.com/iptv.m3u
 
 | Key   | Action |
 |-------|--------|
-| `h`   | Show the full schedule (auto-closes after `auto_close_duration`, default 5 s) |
-| `y`   | Toggle the full schedule on/off (stays visible until toggled or `esc`) |
-| `c`   | Show the compact now-playing overlay on demand |
-| `n`   | Scroll down through upcoming programmes; from the compact overlay it opens the full schedule |
-| `k`   | Scroll back up; from the compact overlay it opens the full schedule |
+| `TAB` | Toggle the full guide on/off (stays open until `TAB` or `esc`) |
+| `↑` / `↓` or mouse wheel `WHEEL_UP` / `WHEEL_DOWN` | Previous / next guide page – active only while the full guide is open |
+| `c`   | Show the compact now-playing overlay on demand (auto-closes) |
 | `F5`  | Reload M3U metadata and force a background EPG update for the current playlist |
 | `F6`  | Preload all EPG caches and look up the current channel in any of them |
 | `F1`  | Show the active key bindings as an mpv OSD message |
 | `esc` | Close the overlay |
 
-This default layout avoids mpv's built-in single-key bindings (`i` statistics,
-`p` pause, `u` subtitle override, `g` select-menu prefix). Keys are configurable
-in `config.lua`.
+Paging arrows and mouse wheel are bound through a modal mpv input section that
+is enabled only while the full guide is visible. With the guide closed, arrow
+keys keep mpv's seek behavior and the mouse wheel keeps volume control. No
+legacy `h`/`y`/`n`/`k` bindings are registered; all keys are configurable in
+`config.lua`.
 
-The `y` toggle follows the actual overlay state: if the full schedule is visible
-it hides it, otherwise it opens it and keeps it open. Closing via `esc`, a
-channel switch or auto-close does not leave a stale toggle state behind.
+The `TAB` binding follows the actual overlay state: if the full guide is visible
+it closes it, otherwise it opens it persistently. Closing via `esc` or a channel
+switch does not leave a stale state behind.
 
 ## Playlist format
 
@@ -142,25 +149,47 @@ compact overlay, accent theme, channel logos, EPG cache/time, external tools,
 typography, and commented color overrides). Omitted keys fall back to the
 built-in defaults in `settings.lua`. Changes apply after restarting mpv.
 
-Set a hotkey to `false` in `config.lua` to disable its binding.
+Set a hotkey to `false` in `config.lua` to disable its binding. The display
+language follows the system locale by default (`language = 'auto'`); set it to
+`'de'` or `'en'` explicitly to override that.
 
 ### Compact overlay
 
-`auto_show_mode = 4` (default) shows only the current programme without a
-full-screen background:
+`auto_show_mode = 4` (default) shows the current programme as a text-only
+overlay in the configured screen corner without background panel or accent
+bar: large accent title on the left, channel and time range on the right
+(`SAT.1 · 22:25–00:45`). Title and info keep the original compact presentation
+sizes and corner margin (at 1080p: 45 px title, 27 px info, 36 px margin). A
+compact top OSD progress bar and clock are shown without the full-screen
+dimming background. Descriptions, percentages and remaining time are omitted.
 
 ```lua
 auto_show_mode = 4,
 compact_position = 'top_left', -- top_left, top_right, bottom_left, bottom_right
-compact_margin = 24,
-compact_title_size = '30',
-compact_info_size = '18',
 auto_close_program = true,
 auto_close_duration = 5,
 ```
 
 Set `auto_close_program = false` to keep the compact overlay visible. Other
 auto modes: `1` manual detail, `2` full detail, `3` light mode.
+
+### Typography and scaling
+
+All typography and spacing share one scale derived from the window height and
+the single `font_size` default in `config.lua` (19 = base text size at 1080p
+height). At 1080p the guide uses 51 px title, 36 px upcoming titles and 30 px
+for body, descriptions, time column, day separator and footer; the compact
+overlay keeps 45 px title and 27 px info. Progress bar, margins and the single
+shared clock (54 px in both views) scale together when the mpv window is
+resized or `font_size` changes. There are no separate size keys for guide,
+compact overlay, rows, footer or the no-EPG message.
+
+```lua
+font_size = 19, -- scales guide, compact overlay, spacing, progress bar and clock
+```
+
+`font_size` defaults to 19 and accepts 6–48; invalid values (zero, negative,
+non-numeric, infinite/NaN) fall back to 19.
 
 ### Dynamic accent colours
 
@@ -258,7 +287,9 @@ environment variable.
 - `m3u.lua` — M3U parsing for channel IDs and EPG URLs
 - `xmltv.lua` — XMLTV parser
 - `cache.lua` — cache save/load, index generation and slices
-- `program.lua` — programme lookup and overlay text formatting
+- `program.lua` — extracts structured schedules from cached EPG data
+- `guide.lua` — renders the paged full guide and compact overlay in ASS
+- `layout.lua` — shared scaling: font sizes, margins, line heights, OSD geometry
 - `osd.lua` — overlay, progress bar, clock and info messages
 - `logos.lua` — `tvg-logo` lookup, async download/cache and `cover-art-files`
 - `epg_manager.lua` — playlist metadata, lookup tables, cache state and refresh scheduling
@@ -272,10 +303,10 @@ luajit tests/run.lua
 ```
 
 The suite covers config/message handling, time helpers, M3U/XMLTV parsing,
-cache roundtrips and atomic saves, programme formatting, OSD helpers, theme
-sources/watcher, channel logo lookup/download, background EPG updates and the
-`main.lua` wiring with stubbed mpv APIs. CI runs the same command on every push
-and pull request (`.github/workflows/tests.yml`).
+cache roundtrips and atomic saves, schedule extraction, guide/compact rendering,
+OSD helpers, theme sources/watcher, channel logo lookup/download, background
+EPG updates and the `main.lua` wiring with stubbed mpv APIs. CI runs the same
+command on every push and pull request (`.github/workflows/tests.yml`).
 
 For A/V sync probing there is `tests/avsync_probe.lua`: it samples mpv's
 `avsync`, drop counters and position while switching playlist entries. Example:

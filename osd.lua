@@ -1,9 +1,14 @@
 -------------------------------------------------------------------------------
 -- OSD overlay helpers: info messages, progress bar, clock and background
 -------------------------------------------------------------------------------
+local layout = require 'layout'
 local util = require 'util'
 
 local MODE_COMPACT = 4
+
+local function round(v)
+   return math.floor(v + 0.5)
+end
 
 local M = {}
 
@@ -20,31 +25,33 @@ function M.new(deps)
 
    -- Show information message in overlay UI and terminal
    function self:message(msg)
-       local w = self.mp.get_osd_size()
+       local w, h = self.mp.get_osd_size()
        if w and w > 0 then
+          local m = layout.metrics(self.config, w, h)
+          local bg_h = round((tonumber(self.config.background_for_info) or 25) * m.scale)
+          if bg_h < 1 then bg_h = 1 end
           self.ass.text = ''
           self.ov:remove()
           self.mp.set_osd_ass(0, 0, '')
           self.mp_msg.info('mpv-epg: ', msg or '???')
           self.ass:new_event() --------------- progress bar background
           self.ass:pos(0, 0) -----------------
-          self.ass:append('{\\bord2}') ------- border size
+          self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
           self.ass:append('{\\1a&80&}') ------ alpha
           self.ass:append('{\\1c&' .. self.config.background_color .. '&}') -- background color
           self.ass:append('{\\3c&' .. self.config.border_color .. '&}') -- border color
-          self.ass:append('{\\1a&80&}') ------ alpha
           self.ass:draw_start() --------------
-          self.ass:round_rect_cw(0, 2, w, self.config.background_for_info, 0)
+          self.ass:round_rect_cw(0, 2, w, bg_h, 0)
           self.ass:draw_stop()----------------
 
           self.ass:new_event() --------------- progress bar background
           self.ass:append('{\\an8}') --------- text align
           self.ass:append('{\\q0}') ---------- text wrap mode
-          self.ass:append('{\\bord2}') ------- border size
+          self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
           self.ass:append('{\\shad0}') ------- shadow
           self.ass:append('{\\1c&' .. self.config.message_text_color .. '&}') -- text color
           self.ass:append('{\\3c&' .. self.config.border_color .. '&}') -- border color
-          self.ass:append('{\\fs15\\b1}') ---- font size
+          self.ass:append('{\\fs' .. m.message_font .. '\\b1}') ---- font size
           self.ass:append(msg or '???')
           self.mp.set_osd_ass(0, 0, self.ass.text)
           self.ass.text = ''
@@ -53,7 +60,8 @@ function M.new(deps)
 
    -- Show progress bar and actual system time.
    -- state = { start, stop, mode }
-   -- Compact mode keeps the OSD clear so the video stays unobstructed.
+   -- Compact mode draws the top progress bar and clock without the
+   -- full-screen darkness background.
    function self:progress_bar(state)
       local config = self.config
       self.ass = self.assdraw.ass_new()
@@ -67,67 +75,74 @@ function M.new(deps)
       if tonumber(percent) > 100 then
          percent = 100
       end
-      if state.mode == MODE_COMPACT then
-         return percent
+      if tonumber(percent) < 0 then
+         percent = 0
       end
+      local compact = (state.mode == MODE_COMPACT)
       local w, h = self.mp.get_osd_size()
-      local p = ((w - 14) / 100) * percent
-      local bg_height = h
-      if state.mode == 3 then  -- light mode
-          bg_height = math.floor(h * config.background_for_light)
-      end
       if w and w > 0 then
-        if config.background then
+        local m = layout.metrics(config, w, h)
+        local bg_height = h
+        if state.mode == 3 then  -- light mode
+            bg_height = math.floor(h * config.background_for_light)
+        end
+        if config.background and not compact then
         self.ass:new_event() --------------- darkness background
         self.ass:pos(0, 0) ----------------- darkness background pose
-        self.ass:append('{\\bord2}') ------- border size
+        self.ass:append('{\\bord' .. math.max(1, round(2 * m.scale)) .. '}') ------- border size
         self.ass:append('{\\shad0}') ------- shadow
         self.ass:append('{\\1a&' .. config.background_opacity .. '&}') ------ alpha
         self.ass:append('{\\1c&' .. config.background_color .. '&}') -- background color
         self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
         self.ass:draw_start()---------------
-        self.ass:round_rect_cw(0, 0, w, bg_height, 2)
+        self.ass:round_rect_cw(0, 0, w, bg_height, math.max(1, round(2 * m.scale)))
         self.ass:draw_stop() ---------------
         end
-        self.ass:new_event() --------------- progress bar background
-        self.ass:append('{\\bord2}') ------- border size
-        self.ass:append('{\\1c&' .. config.background_color .. '&}') -- background color
-        self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
-        self.ass:append('{\\1a&80&}') ------ alpha
-        self.ass:pos(7, -5) ----------------
-        self.ass:draw_start() --------------
-        self.ass:round_rect_cw(0, 20, w - 14, 10, 1)
-        self.ass:draw_stop() ---------------
+        local x1 = m.margin
+        local x2 = w - m.margin
+        if x2 > x1 then
+          local y1 = m.bar_y
+          local y2 = m.bar_y + m.bar_h
+          local shape_border = math.max(1, round(2 * m.scale))
+          local radius = math.max(1, round(m.bar_h / 2))
+          self.ass:new_event() --------------- progress bar background
+          self.ass:pos(0, 0)
+          self.ass:append('{\\bord' .. shape_border .. '}') ------- border size
+          self.ass:append('{\\shad0}') ------- shadow
+          self.ass:append('{\\1c&' .. config.background_color .. '&}') -- background color
+          self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
+          self.ass:append('{\\1a&80&}') ------ alpha
+          self.ass:draw_start() --------------
+          self.ass:round_rect_cw(x1, y1, x2, y2, radius)
+          self.ass:draw_stop() ---------------
 
-        self.ass:new_event() --------------- progress bar
-        self.ass:pos(7, -5) ----------------
-        self.ass:append('{\\bord0}') ------- border size
-        self.ass:append('{\\shad0}') ------- shadow
-        self.ass:append('{\\1a&0&}') ------- alpha
-        self.ass:append('{\\1c&' .. config.progress_bar_color .. '&}') -- background color
-        self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
-        self.ass:draw_start() --------------
-        self.ass:rect_cw(1, 19, p, 11) -----
-        self.ass:draw_stop() ---------------
+          local inset = math.max(1, round(m.scale))
+          local fill_y1 = y1 + inset
+          local fill_y2 = y2 - inset
+          local fill_x1 = x1 + inset
+          local full_w = (x2 - x1) - 2 * inset
+          local fill_w = math.max(0, math.floor(full_w * percent / 100))
+          if fill_w > 0 and fill_y2 > fill_y1 then
+            self.ass:new_event() --------------- progress bar
+            self.ass:pos(0, 0)
+            self.ass:append('{\\bord0}') ------- border size
+            self.ass:append('{\\shad0}') ------- shadow
+            self.ass:append('{\\1a&0&}') ------- alpha
+            self.ass:append('{\\1c&' .. config.progress_bar_color .. '&}') -- bar color
+            self.ass:draw_start() --------------
+            self.ass:rect_cw(fill_x1, fill_y1, fill_x1 + fill_w, fill_y2)
+            self.ass:draw_stop() ---------------
+          end
+        end
         if config.clock then
-        self.ass:new_event() --------------- clock background
-        self.ass:pos(w - 128, 21) ------------
-        self.ass:append('{\\bord2}') ------- border size
-        self.ass:append('{\\shad0}') ------- shadow
-        self.ass:append('{\\1a&80&}') ------ alpha
-        self.ass:append('{\\1c&' .. config.background_color .. '&}') -- background color
-        self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
-        self.ass:draw_start()---------------
-        self.ass:rect_cw(0, 0, 121, 48, 2)
-        self.ass:draw_stop()----------------
-
         self.ass:new_event() --------------- clock
-        self.ass:pos(w - 117, 20) ------------
+        self.ass:append('{\\an9}')
+        self.ass:pos(m.right_x, m.clock_y) ------------
         local bold = config.clock_bold and 1 or 0
-        self.ass:append('{\\bord2}') ------- border size
+        self.ass:append('{\\bord' .. m.border_w .. '}') ------- border size
         self.ass:append('{\\shad0}') ------- shadow
-        self.ass:append('{\\fs50\\b' .. bold .. '}') ---- font-size
-        self.ass:append('{\\1c&' .. config.clock_color .. '&}') -- background color
+        self.ass:append('{\\fs' .. m.fonts.clock .. '\\b' .. bold .. '}') ---- font-size
+        self.ass:append('{\\1c&' .. config.clock_color .. '&}') -- clock color
         self.ass:append('{\\3c&' .. config.border_color .. '&}') -- border color
         self.ass:append(os.date('%H:%M')) --
         end
