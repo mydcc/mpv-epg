@@ -309,8 +309,12 @@ environment variable.
 
 ## Development and tests
 
-`main.lua` contains the mpv wiring (events, key bindings, timers) and uses:
+`main.lua` wires the modules to mpv and uses:
 
+- `bootstrap.lua` — creates the EPG cache directory
+- `views.lua` — overlay state, scrolling, browsing and repaint timers
+- `sources.lua` — loading, refreshing and preloading playlist and EPG data
+- `keys.lua` — key bindings and the modal key section of the guide
 - `settings.lua` — built-in defaults, UI messages and config loading/merging
 - `config.lua` — the single user-editable configuration table
 - `theme.lua` — accent colour sources and palette derivation
@@ -322,7 +326,10 @@ environment variable.
 - `program.lua` — extracts structured schedules from cached EPG data
 - `browse.lua` — channel browsing inside the guide
 - `video_info.lua` — builds compact/detail info for normal videos from mpv properties
-- `guide.lua` — renders the paged full guide and compact overlay in ASS
+- `guide.lua` — renders the paged full guide in ASS
+- `guide_compact.lua`, `guide_video.lua`, `guide_help.lua` — compact overlay,
+  video detail view and key panel
+- `ass.lua` — text and ASS drawing helpers shared by the views
 - `layout.lua` — shared scaling: font sizes, margins, line heights, OSD geometry
 - `osd.lua` — overlay, progress bar, clock and info messages
 - `logos.lua` — `tvg-logo` lookup, async download/cache and `cover-art-files`

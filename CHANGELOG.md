@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Internal: `main.lua` and `guide.lua` are split into one module per task; behaviour unchanged.
 - Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. The cache format changed, so every EPG source is downloaded once again after the update.
 - Addresses from playlists are passed to `curl` as plain `http`/`https` addresses only (`file://` only for local playlists).
 
