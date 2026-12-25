@@ -31,6 +31,11 @@ M.defaults = {
     -- Compact now-playing overlay --------------------------------------------
     compact_position      = 'top_left',
 
+    -- Normal videos and streams (non-M3U items) -------------------------------
+    video_enabled            = true,
+    video_chapters           = true,
+    video_description_lines  = 6,
+
     -- Language and dynamic accent theme --------------------------------------
     language                 = 'auto',
     theme                    = 'auto',
@@ -98,6 +103,7 @@ M.translations = {
         expired_cache       = 'Cache expired, refreshing',
         day_today           = 'Today',
         now_label           = 'NOW',
+        live_label          = 'LIVE',
         remaining_prefix    = '',
         remaining_suffix    = 'left',
         tomorrow            = 'Tomorrow',
@@ -135,6 +141,7 @@ M.translations = {
         expired_cache       = 'Cache abgelaufen, aktualisiere',
         day_today           = 'Heute',
         now_label           = 'JETZT',
+        live_label          = 'LIVE',
         remaining_prefix    = 'noch',
         remaining_suffix    = '',
         tomorrow            = 'Morgen',

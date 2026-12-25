@@ -42,6 +42,7 @@ local m3u        = require 'm3u'
 local xmltv      = require 'xmltv'
 local cache      = require 'cache'
 local program    = require 'program'
+local video_info = require 'video_info'
 local guide      = require 'guide'
 local layout     = require 'layout'
 local osd        = require 'osd'
@@ -113,6 +114,8 @@ local timer
 -- Application state
 -------------------------------------------------------------------------------
 local curr_schedule = nil
+local curr_video = nil
+local curr_kind = nil -- 'epg' or 'video'
 local curr_program_start = 0
 local curr_program_stop  = 0
 local program_is_visible = false
@@ -182,7 +185,38 @@ logos.attach({
 -------------------------------------------------------------------------------
 -- Overlay helpers
 -------------------------------------------------------------------------------
+local function prop_number(name)
+   if mp.get_property_number then
+      return mp.get_property_number(name)
+   end
+   return mp.get_property_native(name)
+end
+
+-- Fresh video info from mpv properties (title/metadata may arrive after
+-- file-loaded, so this is re-read on every render).
+local function fetch_video_info()
+   return video_info.build({
+      media_title = mp.get_property('media-title'),
+      metadata = mp.get_property_native('metadata'),
+      duration = prop_number('duration'),
+      position = prop_number('time-pos'),
+      percent_pos = prop_number('percent-pos'),
+      chapters = mp.get_property_native('chapter-list'),
+      path = mp.get_property('path') or mp.get_property('stream-open-filename'),
+      live_label = msg_text.live_label,
+   })
+end
+
 local function progressBar()
+   if curr_kind == 'video' then
+      curr_video = fetch_video_info()
+      return ui:progress_bar({
+         percent = curr_video.percent,
+         duration = curr_video.duration,
+         chapters = config.video_chapters ~= false and curr_video.chapters or nil,
+         mode = curr_show_mode,
+      })
+   end
    return ui:progress_bar({
       start = curr_program_start,
       stop = curr_program_stop,
@@ -212,6 +246,19 @@ local function render_no_epg_message(w, h)
 end
 
 local function render_schedule_content(w, h)
+   if curr_kind == 'video' then
+      curr_video = fetch_video_info()
+      if curr_show_mode == 4 then
+         ov.data = guide.render_compact({current = curr_video}, config,
+            {w = w, h = h}, os.date('%Y%m%d%H%M'), {channel = '', msgs = msg_text})
+      else
+         ov.data = guide.render_video_detail(curr_video, config, {
+            viewport = {w = w, h = h}, msgs = msg_text})
+      end
+      curr_guide_pages = 1
+      curr_guide_page = 1
+      return
+   end
    if not curr_schedule then
       return
    end
@@ -338,6 +385,8 @@ local function show_epg(mode, show_type)
      render_no_epg_message(w, h)
      ui.ass.text = ''
      curr_schedule = nil
+     curr_video = nil
+     curr_kind = nil
      curr_guide_page = 1
      curr_guide_pages = 1
      program_is_visible = false
@@ -347,6 +396,8 @@ local function show_epg(mode, show_type)
      set_page_keys_enabled(false)
   else
      curr_schedule = data
+     curr_video = nil
+     curr_kind = 'epg'
      curr_show_mode = mode
      curr_show_type = show_type
      curr_guide_page = 1
@@ -370,10 +421,80 @@ local function show_epg(mode, show_type)
      end)
   end
 end
+
+-- Normal video/stream overlay (items outside an M3U playlist): mode 4 is
+-- the compact view, every other mode opens the detail view (5).
+local function show_video(mode, show_type)
+   if timer then
+      timer:kill()
+      timer = nil
+   end
+   overlay_suppressed = false
+   curr_video = fetch_video_info()
+   if not curr_video or curr_video.title == '' then
+      curr_kind = nil
+      return false
+   end
+   curr_schedule = nil
+   curr_kind = 'video'
+   curr_show_mode = (mode == 4) and 4 or 5
+   curr_show_type = show_type
+   curr_guide_page = 1
+   curr_guide_pages = 1
+   curr_program_start = 0
+   curr_program_stop = 0
+   local w, h = mp.get_osd_size()
+   render_schedule_content(w, h)
+   program_is_visible = true
+   no_epg_visible = false
+   set_page_keys_enabled(false)
+   progressBar()
+   mp.set_osd_ass(w, h, ui.ass.text)
+   update_overlay(w, h)
+   if config.auto_close_program then
+      timer = mp.add_timeout(config.auto_close_duration, function()
+          timer = nil
+          ov:remove()
+          program_is_visible = false
+          no_epg_visible = false
+          curr_video = nil
+          curr_kind = nil
+          set_page_keys_enabled(false)
+          mp.set_osd_ass(0, 0, '')
+      end)
+   end
+   return true
+end
+
+-- M3U playlists keep the EPG behaviour (including the no-EPG message);
+-- everything else (.m3u/.m3u8 playlist paths and parsed playlist data
+-- count as M3U) uses the video overlay.
+local function playlist_is_m3u()
+   local pp = mp.get_property('playlist-path') or ''
+   if pp:match('%.m3u8?$') then
+      return true
+   end
+   if epg and epg:data() and net.is_m3u_data(epg:data(), false) then
+      return true
+   end
+   return false
+end
+
+local function dispatch_show(mode, show_type)
+   if playlist_is_m3u() then
+      show_epg(mode, show_type)
+   elseif config.video_enabled then
+      show_video(mode, show_type)
+   end
+end
+
 -------------------------------------------------------------------------------
 -- EPG refresh, playlist metadata and cache preparation
 -------------------------------------------------------------------------------
 local function refresh_after_epg_update()
+   if curr_kind == 'video' then
+      return
+   end
    if program_is_visible then
       local had_timer = timer
       show_epg(curr_show_mode, curr_show_type)
@@ -421,7 +542,7 @@ end
 
 local function scroll_programm(delta)
    if curr_show_mode == 4 then
-      show_epg(2, 'manual')
+      dispatch_show(2, 'manual')
       if timer then
          timer:kill()
          timer = nil
@@ -451,6 +572,14 @@ end
 -- Force update EPG data for current M3U (background, old cache stays active)
 -------------------------------------------------------------------------------
 local function update_current_epg()
+   if not playlist_is_m3u() then
+      -- No EPG behind a normal video/stream: refresh its info instead.
+      if config.video_enabled then
+         show_video(curr_kind == 'video' and curr_show_mode or 4,
+            curr_kind == 'video' and curr_show_type or 'manual')
+      end
+      return
+   end
    local playlist = mp.get_property('playlist-path')
    if not playlist then
       return
@@ -459,9 +588,9 @@ local function update_current_epg()
       if epg.has_epg_url then
          epg:setup_epg_for_playlist(true)
          if program_is_visible then
-            show_epg(curr_show_mode, curr_show_type)
+            dispatch_show(curr_show_mode, curr_show_type)
          else
-            show_epg(config.manual_show_mode, 'manual')
+            dispatch_show(config.manual_show_mode, 'manual')
          end
       else
          notify(msg_text.no_have_url_to_update_epg)
@@ -520,7 +649,7 @@ load_all_epg_cache = function()
     else
         notify(msg_text.no_have_cache)
     end
-    show_epg(config.manual_show_mode, 'manual')
+    dispatch_show(config.manual_show_mode, 'manual')
 end
 -------------------------------------------------------------------------------
 -- Load M3U playlist and EPG data when the playlist changes
@@ -535,13 +664,17 @@ local function load_epg()
     end
     local sync = epg:ensure_playlist(playlist, false, function()
        epg:setup_epg_for_playlist(false)
-       show_epg(config.auto_show_mode, 'auto')
+       -- An M3U playlist replaces a possibly shown video overlay; a video
+       -- overlay is already handled by the file-loaded auto handler.
+       if epg:is_m3u() or not program_is_visible then
+          dispatch_show(config.auto_show_mode, 'auto')
+       end
     end)
     if sync then
        epg:setup_epg_for_playlist(false)
-       -- With auto_show_program the separate file-loaded handler shows the EPG.
+       -- With auto_show_program the separate file-loaded handler shows it.
        if not config.auto_show_program then
-          show_epg(config.auto_show_mode, 'auto')
+          dispatch_show(config.auto_show_mode, 'auto')
        end
     end
 end
@@ -557,6 +690,8 @@ local function hide_overlay(suppress)
    program_is_visible = false
    no_epg_visible = false
    curr_schedule = nil
+   curr_video = nil
+   curr_kind = nil
    curr_guide_page = 1
    curr_guide_pages = 1
    set_page_keys_enabled(false)
@@ -577,7 +712,7 @@ if config.key_guide_toggle then
        if guide_visible then
           hide_overlay(true)
        else
-          show_epg(config.manual_show_mode, 'manual')
+          dispatch_show(config.manual_show_mode, 'manual')
           if timer then
              timer:kill()
              timer = nil
@@ -588,7 +723,7 @@ end
 ---
 if config.key_show_now then
    mp.add_key_binding(config.key_show_now, function()
-       show_epg(4, 'manual')
+       dispatch_show(4, 'manual')
    end)
 end
 ---
@@ -622,7 +757,7 @@ mp.register_event('file-loaded', load_epg)
 -------------------------------------------------------------------------------
 if config.auto_show_program then
    mp.register_event('file-loaded', function()
-       show_epg(config.auto_show_mode, 'auto')
+       dispatch_show(config.auto_show_mode, 'auto')
    end)
 end
 -------------------------------------------------------------------------------
@@ -641,7 +776,7 @@ mp.add_periodic_timer(1, function()
   if (ww ~= wx or hh ~= wh) and (program_is_visible or no_epg_visible)
      and ww and ww > 0 then
      progressBar()
-     if curr_schedule then
+     if curr_schedule or (program_is_visible and curr_kind == 'video') then
         render_schedule_content(ww, hh)
      elseif no_epg_visible then
         render_no_epg_message(ww, hh)
@@ -683,10 +818,49 @@ mp.add_periodic_timer(config.update_progress_duration, function()
 end)
 end
 -------------------------------------------------------------------------------
+-- Video position updates: repaint once per second from fresh mpv
+-- properties, and immediately when metadata/duration arrive or change.
+-------------------------------------------------------------------------------
+if config.video_enabled then
+   if config.update_visual_progress then
+      mp.add_periodic_timer(1, function()
+         if program_is_visible and curr_kind == 'video' then
+            local w, h = mp.get_osd_size()
+            if w and w > 0 then
+               progressBar()
+               render_schedule_content(w, h)
+               update_overlay(w, h)
+               mp.set_osd_ass(w, h, ui.ass.text)
+            end
+         end
+      end)
+   end
+   local function refresh_video_from_observer()
+      if program_is_visible and curr_kind == 'video' then
+         local had_timer = timer
+         show_video(curr_show_mode, curr_show_type)
+         if not had_timer and timer then
+            timer:kill()
+            timer = nil
+         end
+      end
+   end
+   for _, name in ipairs({'media-title', 'duration', 'chapter-list', 'metadata'}) do
+      mp.observe_property(name, 'native', refresh_video_from_observer)
+   end
+end
+-------------------------------------------------------------------------------
 -- Dynamic theme watcher: detect KDE/portal/env accent changes and repaint
 -------------------------------------------------------------------------------
 theme.watch(config, mp.add_periodic_timer, function()
-   if program_is_visible and curr_schedule then
+   if program_is_visible and curr_kind == 'video' then
+      local had_timer = timer
+      show_video(curr_show_mode, curr_show_type)
+      if not had_timer and timer then
+         timer:kill()
+         timer = nil
+      end
+   elseif program_is_visible and curr_schedule then
       local had_timer = timer
       show_epg(curr_show_mode, curr_show_type)
       if not had_timer and timer then

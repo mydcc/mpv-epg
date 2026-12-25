@@ -303,4 +303,73 @@ h.contains(tv, '\\fs34', '720p guide title scales to 34')
 h.contains(tv, '\\fs20', '720p body scales to 20')
 h.contains(tv, 'No name', 'header channel rendered')
 
+-- Normal video compact view: source + position/duration, chapter line -------
+local video_current = {
+   title = 'Some Video',
+   source = 'Some Channel',
+   info_text = '12:34 / 45:12',
+   chapter_title = 'Middle',
+   description = 'Video description here',
+}
+local vcompact = guide.render_compact({current = video_current}, config,
+   {w = 1920, h = 1080}, now_str, {channel = '', msgs = en})
+h.contains(vcompact, 'Some Video', 'video compact shows title')
+h.contains(vcompact, 'Some Channel · 12:34 / 45:12', 'video compact shows source and position')
+h.contains(vcompact, 'Middle', 'video compact shows current chapter')
+h.not_contains(vcompact, 'Video description here', 'video compact omits description')
+h.not_contains(vcompact, '–', 'video compact has no EPG time range')
+
+local no_chapter_cfg = {}
+for k, v in pairs(config) do no_chapter_cfg[k] = v end
+no_chapter_cfg.video_chapters = false
+local vcompact_no_ch = guide.render_compact({current = video_current},
+   no_chapter_cfg, {w = 1920, h = 1080}, now_str, {channel = '', msgs = en})
+h.not_contains(vcompact_no_ch, 'Middle', 'video_chapters=false hides chapter line')
+
+-- Video detail view: description + chapter list, current highlighted --------
+local function make_video(n_chapters, desc)
+   local chapters = {}
+   for i = 1, n_chapters do
+      chapters[i] = {
+         time = (i - 1) * 600,
+         title = string.format('Chapter %02d', i),
+         time_str = string.format('%d:%02d', math.floor((i - 1) * 10 / 60),
+                                  ((i - 1) * 10) % 60),
+      }
+   end
+   return {
+      title = 'Some Video',
+      source = 'Some Channel',
+      info_text = '12:34 / 45:12',
+      description = desc,
+      chapters = chapters,
+      chapter_index = 2,
+   }
+end
+
+local detail = guide.render_video_detail(
+   make_video(3, 'Video description here'), config,
+   {viewport = {w = 1920, h = 1080}, msgs = en})
+h.contains(detail, 'Some Video', 'detail shows title')
+h.contains(detail, 'Some Channel', 'detail shows source')
+h.contains(detail, '12:34 / 45:12', 'detail shows position/duration')
+h.contains(detail, 'Video description here', 'detail shows description')
+h.contains(detail, 'Chapter 01', 'detail lists first chapter')
+h.contains(detail, 'Chapter 02', 'detail lists current chapter')
+h.contains(detail, '\\p1', 'detail draws a panel background')
+h.contains(detail, 'c now', 'detail footer shows compact hint')
+h.contains(detail, 'esc close', 'detail footer shows close hint')
+
+local empty_detail = guide.render_video_detail(make_video(1, ''), config,
+   {viewport = {w = 1920, h = 1080}, msgs = en})
+h.contains(empty_detail, 'No description', 'detail shows placeholder without description')
+
+local many = make_video(30, 'Some description')
+many.chapter_index = 15
+local many_detail = guide.render_video_detail(many, config,
+   {viewport = {w = 1920, h = 1080}, msgs = en})
+h.contains(many_detail, 'Chapter 15', 'many chapters: current chapter stays visible')
+h.not_contains(many_detail, 'Chapter 01', 'many chapters: list is windowed')
+h.contains(many_detail, '…', 'many chapters: truncation is marked')
+
 h.report('test_guide', t0)

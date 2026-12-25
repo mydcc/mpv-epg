@@ -15,6 +15,10 @@ full schedule including upcoming programmes is available on demand by key.
   title left, channel and time range right (`SAT.1 · 22:25–00:45`), plus a
   compact top OSD progress bar and clock; no description, percentage or
   remaining time. Corner (top/bottom, left/right) configurable.
+- Normal videos and streams outside M3U playlists: compact overlay (title,
+  uploader/artist or host, position/duration or `LIVE`, current chapter) with
+  a top progress bar including chapter ticks; `TAB` opens a detail view with
+  truncated description and chapter list.
 - Full guide with descriptions for today and tomorrow: one `JETZT` hero
   header (channel, date, time range, remaining time, large accent title,
   two-line description), paged programme rows with time column, title and
@@ -173,6 +177,23 @@ auto_close_duration = 5,
 Set `auto_close_program = false` to keep the compact overlay visible. Other
 auto modes: `1` manual detail, `2` full detail, `3` light mode.
 
+### Normal videos and streams
+
+Items outside an M3U playlist (single files, direct stream URLs, YouTube via
+`ytdl_hook`) get the video overlay instead of EPG data: `auto_show_mode`
+applies (`4` compact, other modes the detail view), `c` shows compact,
+`TAB` toggles the detail view with description and chapter list. Data comes
+from mpv properties (`media-title`, `metadata` uploader/artist,
+`duration`/`time-pos`, `chapter-list`, `ytdl_description`); a stream is shown
+as `LIVE` when `ytdl_is_live` is set or no duration is known. M3U playlists
+(`.m3u`/`.m3u8`) keep the EPG behaviour unchanged.
+
+```lua
+video_enabled           = true,
+video_chapters          = true, -- chapter line, bar ticks and chapter list
+video_description_lines = 6,    -- description lines in the detail view
+```
+
 ### Typography and scaling
 
 All typography and spacing share one scale derived from the window height and
@@ -288,6 +309,7 @@ environment variable.
 - `xmltv.lua` — XMLTV parser
 - `cache.lua` — cache save/load, index generation and slices
 - `program.lua` — extracts structured schedules from cached EPG data
+- `video_info.lua` — builds compact/detail info for normal videos from mpv properties
 - `guide.lua` — renders the paged full guide and compact overlay in ASS
 - `layout.lua` — shared scaling: font sizes, margins, line heights, OSD geometry
 - `osd.lua` — overlay, progress bar, clock and info messages

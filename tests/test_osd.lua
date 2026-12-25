@@ -156,6 +156,36 @@ end
 h.ok(msg_rect ~= nil, 'message banner drawn across OSD width')
 h.eq(msg_rect and msg_rect[4], 25, 'message banner height at reference scale')
 
+-- Video progress: explicit percent, chapter ticks, live track ----------------
+osd_w, osd_h = 1920, 1080
+draw_calls = 0
+round_rects = {}
+rect_calls = {}
+local vp = ui:progress_bar({
+   percent = 50, mode = 4, duration = 600,
+   chapters = {{time = 0}, {time = 300}, {time = 600}},
+})
+h.eq(vp, 50, 'video percent used as given')
+h.eq(#rect_calls, 2, 'video fill plus one interior chapter tick')
+local tick = rect_calls[2]
+h.ok(tick[1] > 900 and tick[1] < 1000, 'chapter tick at half duration')
+h.eq(tick[2], 8, 'chapter tick spans track top')
+h.eq(tick[4], 14, 'chapter tick spans track bottom')
+
+draw_calls = 0
+round_rects = {}
+rect_calls = {}
+local lp = ui:progress_bar({percent = 0, mode = 4})
+h.eq(lp, 0, 'live percent stays zero')
+h.eq(#rect_calls, 0, 'live progress draws no fill')
+local live_track = false
+for _, r in ipairs(round_rects) do
+   if r[1] == 58 and r[2] == 8 and r[3] == 1862 and r[4] == 14 then
+      live_track = true
+   end
+end
+h.eq(live_track, true, 'live progress still draws the track')
+
 -- Message scales with window height too
 osd_w, osd_h = 1280, 720
 round_rects = {}

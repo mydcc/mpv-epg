@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Normal videos and streams (items outside an M3U playlist, e.g. YouTube via `ytdl_hook`): compact overlay with title, source, position/duration or `LIVE` and current chapter, top progress bar with chapter ticks, and a `TAB` detail view with truncated description and chapter list. New config keys `video_enabled`, `video_chapters`, `video_description_lines`; EPG behaviour for M3U playlists is unchanged.
 - Non-blocking EPG loading and stale-while-revalidate refresh: playlist metadata is read once per playlist (no re-read/re-download on channel switch); cached EPG is shown immediately; missing or stale caches are downloaded, unpacked and parsed asynchronously in the background; cache and index are replaced atomically only after a successful update. `auto_cache_refresh` now defaults to `true`.
 - Manual `F5` reloads M3U metadata and forces a background update while keeping the old guide visible; remote M3U playlists are fetched asynchronously.
 - Hotkeys (Schema 1, modal): `TAB` toggles the full guide, `c` shows compact now-playing, `↑`/`↓` and mouse wheel page while the guide is open (enabled through a temporary mpv input section; closed guide keeps normal mpv seek/volume), `F5` refreshes EPG, `F6` preloads caches, `F1` shows key help, `esc` closes. Legacy `h`/`y`/`n`/`k` bindings removed.

@@ -9,6 +9,7 @@ local tests = {
    'test_xmltv',
    'test_cache',
    'test_program',
+   'test_video_info',
    'test_layout',
    'test_guide',
    'test_osd',

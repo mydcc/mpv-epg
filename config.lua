@@ -31,6 +31,14 @@ return {
     -- Compact now-playing overlay --------------------------------------------
     compact_position   = 'top_left', -- top_left, top_right, bottom_left, bottom_right
 
+    -- Normal videos and streams (items outside an M3U playlist) ---------------
+    -- c shows the compact view (title, source, position/duration or LIVE,
+    -- current chapter); TAB shows the detail view with description and
+    -- chapter list. The top bar shows playback progress with chapter ticks.
+    video_enabled           = true,
+    video_chapters          = true, -- chapter line, bar ticks and chapter list
+    video_description_lines = 6,    -- description lines in the detail view (0 = off)
+
     -- Language ---------------------------------------------------------------
     language = 'auto', -- auto (system locale), 'de' or 'en'
 

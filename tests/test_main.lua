@@ -137,7 +137,18 @@ local mp_stub = {
       if name == 'playlist' then return state.playlist end
       if name == 'playlist-pos' then return state.playlist_pos end
       if name == 'playlist-count' then return state.playlist_count end
+      if name == 'metadata' then return state.metadata end
+      if name == 'chapter-list' then return state.chapters end
+      if name == 'duration' then return state.duration end
+      if name == 'time-pos' then return state.time_pos end
+      if name == 'percent-pos' then return state.percent_pos end
       return props[name]
+   end,
+   get_property_number = function(name)
+      if name == 'duration' then return state.duration end
+      if name == 'time-pos' then return state.time_pos end
+      if name == 'percent-pos' then return state.percent_pos end
+      return nil
    end,
    set_property = function(name, value)
       props[name] = value
@@ -320,7 +331,7 @@ h.contains(overlay.data, '\\an9\\pos(1676,47)', 'progress refresh keeps right in
 -- Height-only resize re-renders compact overlay with the shared scale
 local resize_timer
 for _, tm in ipairs(timers) do
-   if tm.seconds == 1 then resize_timer = tm end
+   if tm.seconds == 1 then resize_timer = tm break end
 end
 h.ok(resize_timer ~= nil, 'resize watcher timer registered')
 osd_w, osd_h = 1920, 900
@@ -518,6 +529,57 @@ h.eq(osd_ass_calls[#osd_ass_calls].h, 900, 'no-EPG resize updates OSD height')
 osd_w, osd_h = 1920, 1080
 resize_timer.callback()
 h.contains(overlay.data, '{\\an8\\fs36\\b1\\1c&H', 'no-EPG message scales back')
+
+-- Normal video (no M3U playlist): compact view, TAB detail, live updates
+state.playlist_path = 'https://www.youtube.com/watch?v=abc'
+state.media_title = 'Some Video'
+state.stream_url = 'https://www.youtube.com/watch?v=abc'
+state.path = 'https://www.youtube.com/watch?v=abc'
+state.playlist_pos = 0
+state.playlist_count = 1
+state.playlist = {
+   {filename = 'https://www.youtube.com/watch?v=abc', title = 'Some Video', current = true},
+}
+state.duration = 2712
+state.time_pos = 754
+state.percent_pos = nil
+state.metadata = {uploader = 'Some Channel', ytdl_description = 'Video description here'}
+state.chapters = {{time = 0, title = 'Intro'}, {time = 600, title = 'Middle'}}
+fire('start-file')
+fire('file-loaded')
+h.contains(overlay.data, 'Some Video', 'video auto overlay shows title')
+h.contains(overlay.data, 'Some Channel · 12:34 / 45:12', 'video auto overlay shows source and position')
+h.contains(overlay.data, 'Middle', 'video auto overlay shows current chapter')
+h.not_contains(overlay.data, 'Video description here', 'video compact omits description')
+h.eq(page_section_enabled(), false, 'video compact keeps page section disabled')
+
+keybindings['TAB']()
+h.contains(overlay.data, 'Video description here', 'video TAB shows description')
+h.contains(overlay.data, 'Intro', 'video TAB lists chapters')
+h.contains(overlay.data, 'Middle', 'video TAB detail lists current chapter')
+h.eq(page_section_enabled(), false, 'video detail keeps page section disabled')
+local removed_before_video_tab = overlay.removed
+keybindings['TAB']()
+h.eq(overlay.removed, removed_before_video_tab + 1, 'TAB closes video detail')
+
+keybindings['c']()
+h.contains(overlay.data, 'Some Channel · 12:34 / 45:12', 'video c key shows compact view')
+
+local one_sec_timers = {}
+for _, tm in ipairs(timers) do
+   if tm.seconds == 1 then one_sec_timers[#one_sec_timers + 1] = tm end
+end
+h.ok(#one_sec_timers >= 2, 'video position timer registered')
+h.ok(observers['duration'] ~= nil, 'video duration observer registered')
+h.ok(observers['metadata'] ~= nil, 'video metadata observer registered')
+state.time_pos = 1200
+one_sec_timers[2].callback()
+h.contains(overlay.data, '20:00 / 45:12', 'video timer refreshes position')
+state.duration = 3600
+observers['duration']('duration', 3600)
+h.contains(overlay.data, '20:00 / 1:00:00', 'duration observer refreshes video info')
+keybindings['esc']()
+h.eq(osd_ass_calls[#osd_ass_calls].text, '', 'esc clears video OSD')
 
 -- No unexpected Lua errors were logged
 local errors = 0

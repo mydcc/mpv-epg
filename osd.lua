@@ -59,19 +59,24 @@ function M.new(deps)
    end
 
    -- Show progress bar and actual system time.
-   -- state = { start, stop, mode }
+   -- state = { start, stop, mode } for EPG wall-clock bounds, or
+   -- { percent, duration, chapters, mode } for a normal video. Chapters
+   -- are tick marks at their start times; live streams pass percent = 0
+   -- and draw the empty track only.
    -- Compact mode draws the top progress bar and clock without the
    -- full-screen darkness background.
    function self:progress_bar(state)
       local config = self.config
       self.ass = self.assdraw.ass_new()
-      if state.start == 0 or state.stop == 0 or not state.start or not state.stop then
+      local percent
+      if state.percent ~= nil then
+         percent = tonumber(state.percent) or 0
+      elseif state.start == 0 or state.stop == 0 or not state.start or not state.stop then
          return 0
+      else
+         local today_long = os.date('%Y%m%d%H%M')
+         percent = util.calculatePercentage(state.start, state.stop, today_long)
       end
-      local progstart  = state.start
-      local progstop   = state.stop
-      local today_long = os.date('%Y%m%d%H%M')
-      local percent = util.calculatePercentage(progstart, progstop, today_long)
       if tonumber(percent) > 100 then
          percent = 100
       end
@@ -132,6 +137,26 @@ function M.new(deps)
             self.ass:draw_start() --------------
             self.ass:rect_cw(fill_x1, fill_y1, fill_x1 + fill_w, fill_y2)
             self.ass:draw_stop() ---------------
+          end
+          local duration = tonumber(state.duration)
+          if type(state.chapters) == 'table' and duration and duration > 0
+             and full_w > 0 then
+             local tick_w = math.max(1, round(2 * m.scale))
+             for _, ch in ipairs(state.chapters) do
+                local t = tonumber(ch.time or ch.start_time or ch.start)
+                if t and t > 0 and t < duration then
+                   local tick_x = fill_x1 + math.floor(full_w * t / duration)
+                   self.ass:new_event() ----------- chapter tick
+                   self.ass:pos(0, 0)
+                   self.ass:append('{\\bord0}') ------- border size
+                   self.ass:append('{\\shad0}') ------- shadow
+                   self.ass:append('{\\1a&0&}') ------- alpha
+                   self.ass:append('{\\1c&' .. config.title_color .. '&}')
+                   self.ass:draw_start() ----------
+                   self.ass:rect_cw(tick_x, y1, tick_x + tick_w, y2)
+                   self.ass:draw_stop() -----------
+                end
+             end
           end
         end
         if config.clock then
