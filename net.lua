@@ -63,40 +63,27 @@ function M.load_file_to_data(source_file, range_start, range_final)
     return data
 end
 
--- Utilite for download data in memory
-function M.download_to_data(config, utils, source_url, range_start, range_final)
-      local args
-      if range_start and range_final then
-         assert(range_start <= range_final)
-         args =
-         {
-             config.curl_path,
-             '-L',
-             '-s',
-             '-r',
-             range_start .. '-' .. range_final,
-             source_url
-         }
-      else
-         args =
-         {
-             config.curl_path,
-             '-L',
-             '-s',
-             source_url
-         }
-      end
-      local data = utils.subprocess(
-      {
-          capture_stdout = true,
-          capture_size = 1024 * 1024 * 1024,
-          cancellable = false,
-          args = args
-      })
-      if data.status ~= 0 then
-         return nil
-      end
-      return data.stdout
+-- Download text without blocking; done(data) gets nil on failure.
+function M.fetch_async(mp, config, source_url, done)
+   local curl = config.curl_path
+   if not curl or curl == '' then
+      curl = 'curl'
+   end
+   local ok, spawned = pcall(mp.command_native_async, {
+      name = 'subprocess',
+      args = { curl, '-fsSL', '--retry', '2', '--connect-timeout', '10',
+               '--max-time', '60', source_url },
+      capture_stdout = true,
+      capture_stderr = true,
+      capture_size = 64 * 1024 * 1024,
+      playback_only = false,
+   }, function(success, res)
+      local good = success and res and res.status == 0
+      done(good and res.stdout or nil)
+   end)
+   if not ok or spawned == false then
+      done(nil)
+   end
 end
 
 -- Utilite for extract archive in memory

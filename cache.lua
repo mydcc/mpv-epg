@@ -1,11 +1,36 @@
 -------------------------------------------------------------------------------
 -- EPG cache files: save, load slices, build and read index files
 -------------------------------------------------------------------------------
+local util = require 'util'
+
 local M = {}
 
--- Convert EPG source url or path to simple string and build path to cache dir
+local function hash(text, factor)
+    local h = 5381
+    for i = 1, #text do
+        h = (h * factor + text:byte(i)) % 4294967296
+    end
+    return string.format('%08x', h)
+end
+
+-- Cache file path for an EPG source url or path: host or file name for humans,
+-- hash of the full address for uniqueness. Never contains credentials.
 function M.url_to_cache_path(config, utils, url)
-    return utils.join_path(config.epg_tmp_dir, url:gsub('[/%.:]+', ''))
+    local authority = url:match('^%a[%w+.-]*://([^/?#]*)')
+    local label = authority and authority:gsub('^.*@', '')
+        or url:match('[^/\\]*$')
+    label = label:gsub('[^%w._-]', '_'):sub(1, 40)
+    return utils.join_path(config.epg_tmp_dir,
+        label .. '-' .. hash(url, 33) .. hash(url, 131))
+end
+
+-- Former file names were the whole address; take such a cache over.
+local function adopt_old_cache(config, utils, url, filename)
+    local old = utils.join_path(config.epg_tmp_dir, (url:gsub('[/%.:]+', '')))
+    if os.rename(old, filename) then
+        os.rename(old .. '_index', filename .. '_index')
+        return io.open(filename)
+    end
 end
 
 -- Get EPG index file for get EPG slice data from cache blob
@@ -39,6 +64,7 @@ function M.status(config, utils, url)
       end
       local filename = M.url_to_cache_path(config, utils, url)
       local filehndl = io.open(filename)
+          or adopt_old_cache(config, utils, url, filename)
       if not filehndl then
          return filename, 'missing'
       end
@@ -72,10 +98,10 @@ function M.check(config, utils, url, msg_text, notify)
          return false
       end
       if state == 'stale' then
-         notify(msg_text.expired_cache .. ' ' .. url)
+         notify(msg_text.expired_cache .. ' ' .. util.redact_url(url))
          return false -- force download
       end
-      notify(msg_text.found_cache .. ' ' .. url .. ' ' .. msg_text.skip_download)
+      notify(msg_text.found_cache .. ' ' .. util.redact_url(url) .. ' ' .. msg_text.skip_download)
       return true
 end
 
@@ -92,7 +118,7 @@ function M.save(config, cache_table, output_file, source_url)
          return false
       end
       local index = {}
-      file_cache:write(config.cache_file_head .. '=' .. source_url, '\n')
+      file_cache:write(config.cache_file_head .. '=' .. util.redact_url(source_url), '\n')
       local fmts = '%s %s %s %s %s "%s" "%s"\n'
       for channel, val in pairs(cache_table) do
           for _, x in ipairs(val) do
@@ -204,7 +230,7 @@ function M.generate_index(cache_filename)
      local index = {}
      local curr_name = nil
      local curr_channel = nil
-     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?%d+)%s"(.-)"%s"(.-)"$'
+     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?[%d.]+)%s"(.-)"%s"(.-)"$'
      for line in file_cache:lines() do
          local channel, name, start, stop, zone, title, desc = line:match(fmts)
          if channel and name and start and stop and zone and title and desc then
@@ -273,7 +299,7 @@ function M.load(source_file, from, to, log)
      if not source_file then
         return nil
      end
-     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?%d+)%s"(.-)"%s"(.-)"$'
+     local fmts = '(.-)%s(.-)%s(%d+)%s(%d+)%s(%-?[%d.]+)%s"(.-)"%s"(.-)"$'
      local function parse_line(line, cache, cache_aliase)
          local channel, name, start, stop, zone, title, desc = line:match(fmts)
          if channel and name and start and stop and zone and title and desc then

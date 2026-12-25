@@ -47,7 +47,7 @@ end
 local function stamp(ts)
    return os.date('%Y%m%d%H%M', ts) .. '00'
 end
-local local_zone = math.floor(os.difftime(os.time(), os.time(os.date('!*t'))) / 3600)
+local local_zone = h.local_zone()
 local now = os.time()
 local function channel_programmes(prefix)
    return {

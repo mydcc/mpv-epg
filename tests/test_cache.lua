@@ -50,7 +50,37 @@ local cache_table = {
 }
 
 local path = cache.url_to_cache_path(config, utils, 'http://example.com/epg.xml.gz')
-h.eq(path, tmp .. '/httpexamplecomepgxmlgz', 'url_to_cache_path flattens URL')
+h.ok(path:match('/example%.com%-%x+$') ~= nil, 'cache name is host and hash: ' .. path)
+h.ok(path ~= cache.url_to_cache_path(config, utils, 'http://example.com/other.xml.gz'),
+     'different URLs get different names')
+local secret = 'http://bob:pw@host.example:8080/x.php?username=bob&password=' .. string.rep('s', 300)
+local secret_path = cache.url_to_cache_path(config, utils, secret)
+local base = secret_path:match('[^/]+$')
+h.ok(#base < 80, 'long URL gives a short file name')
+h.ok(not base:find('bob') and not base:find('ssss') and not base:find('[?&=@:]'),
+     'no credentials in the file name: ' .. base)
+
+-- A cache stored under the former URL-derived name is taken over
+local old_url = 'http://old.example/guide.xml'
+local old_name = tmp .. '/httpoldexampleguidexml'
+for _, suffix in ipairs({'', '_index'}) do
+   local f = assert(io.open(old_name .. suffix, 'w'))
+   f:write(config.cache_file_head .. '=' .. old_url .. '\n')
+   f:close()
+end
+local new_name, old_state = cache.status(config, utils, old_url)
+h.eq(old_state, 'fresh', 'former cache stays usable')
+h.ok(io.open(new_name) ~= nil and io.open(new_name .. '_index') ~= nil, 'cache and index renamed')
+h.eq(io.open(old_name), nil, 'former file name is gone')
+
+local half = tmp .. '/half'
+cache.save(config, {c = {{title = 't', desc = 'd', zone = 5.5, start = '20240101120000',
+   stop = '20240101130000', name = {'n'}}}}, half, 'http://u:pw@h.example/e.xml?password=x')
+h.eq(cache.load(half, nil, nil, {error = print}).c[1].zone, 5.5, 'half-hour zone survives the cache')
+h.ok(cache.generate_index(half), 'index generated for half-hour zone')
+h.ok(cache.load_index(half .. '_index').c ~= nil, 'half-hour entry is indexed')
+local head = io.open(half):read('*l')
+h.ok(not head:find('pw') and not head:find('password'), 'cache header holds no credentials: ' .. head)
 
 local saved, index = cache.save(config, cache_table, cache_file, 'http://example.com/epg.xml')
 h.eq(saved, true, 'cache.save succeeds')

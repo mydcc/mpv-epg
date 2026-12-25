@@ -212,7 +212,7 @@ function M.new(deps)
          else
             self.playlist.data = nil
             self.playlist.is_m3u = false
-            self.mp_msg.warn('mpv-epg: playlist download failed: ' .. path)
+            self.mp_msg.warn('mpv-epg: playlist download failed: ' .. util.redact_url(path))
          end
          if callback then
             callback(true)

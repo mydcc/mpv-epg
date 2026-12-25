@@ -3,6 +3,8 @@
 -- Network and archive work run through mp.command_native_async subprocesses;
 -- XML parsing and atomic cache writes happen in the completion callback.
 -------------------------------------------------------------------------------
+local util = require 'util'
+
 local M = {}
 
 function M.new(deps)
@@ -51,7 +53,7 @@ function M.new(deps)
 
    function self:fail(url, filename, reason)
       self.mp_msg.warn(string.format('mpv-epg: EPG update failed for %s: %s',
-                                     tostring(url), tostring(reason)))
+                                     util.redact_url(url), tostring(reason)))
       self:finish(url, false, filename)
    end
 
@@ -74,7 +76,7 @@ function M.new(deps)
          self:fail(url, filename, 'cache write error')
          return
       end
-      self.mp_msg.info('mpv-epg: EPG cache updated: ' .. url)
+      self.mp_msg.info('mpv-epg: EPG cache updated: ' .. util.redact_url(url))
       self:finish(url, true, filename, cache_data, cache_aliase, index)
    end
 
@@ -128,7 +130,7 @@ function M.new(deps)
       local is_archive = url:find('%.gz$') or url:find('%.zip$')
       local tmp = filename .. (is_archive and '.archive.tmp' or '.xml.tmp')
       os.remove(tmp)
-      self.mp_msg.info('mpv-epg: updating EPG: ' .. url)
+      self.mp_msg.info('mpv-epg: updating EPG: ' .. util.redact_url(url))
       local args = {
          curl_binary(), '-fsSL', '--retry', '2', '--connect-timeout', '10',
          '--max-time', '180', '-o', tmp, url,

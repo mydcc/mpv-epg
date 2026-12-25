@@ -36,4 +36,11 @@ function M.report(name, start_checks)
    print(string.format('%s: %d checks', name, M.checks - start_checks))
 end
 
+-- UTC offset in hours that is valid now, including summer time.
+function M.local_zone()
+   local now = math.floor(os.time() / 60) * 60
+   local util = require 'util'
+   return (util.utc_timestamp(os.date('%Y%m%d%H%M', now)) - now) / 3600
+end
+
 return M

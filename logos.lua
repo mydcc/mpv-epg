@@ -4,6 +4,7 @@
 -- mpv-mpris / KDE Connect can show the channel artwork.
 -------------------------------------------------------------------------------
 local m3u = require 'm3u'
+local util = require 'util'
 
 local M = {}
 
@@ -98,12 +99,9 @@ function M.new(deps)
       return true
    end
 
-   function self:load_entries(path)
-      local data = self.load_playlist and self.load_playlist(path) or nil
-      self.playlist_path = path
-      self.entries, self.by_url, self.by_name = {}, {}, {}
+   local function use_entries(path, data)
       if not data then
-         self.mp_msg.warn('mpv-epg logos: playlist not readable: ' .. tostring(path))
+         self.mp_msg.warn('mpv-epg logos: playlist not readable: ' .. util.redact_url(path))
          return
       end
       local entries = m3u.parse_channels(data)
@@ -117,7 +115,27 @@ function M.new(deps)
          end
       end
       self.mp_msg.info(string.format('mpv-epg logos: %d entries from %s',
-                                     #entries, tostring(path)))
+                                     #entries, util.redact_url(path)))
+   end
+
+   -- load_playlist(path, done) may call done at once or later (remote list).
+   function self:load_entries(path)
+      self.playlist_path = path
+      self.entries, self.by_url, self.by_name = {}, {}, {}
+      if not self.load_playlist then
+         return
+      end
+      local waiting = false
+      self.load_playlist(path, function(data)
+         if self.playlist_path ~= path then
+            return
+         end
+         use_entries(path, data)
+         if waiting and data then
+            self:apply('playlist')
+         end
+      end)
+      waiting = true
    end
 
    function self:sync_playlist()
@@ -221,7 +239,7 @@ function M.new(deps)
             os.remove(tmp)
          end
          if not ok_file then
-            self.mp_msg.warn('mpv-epg logos: download failed: ' .. tostring(entry.logo))
+            self.mp_msg.warn('mpv-epg logos: download failed: ' .. util.redact_url(entry.logo))
          end
          for _, cb in ipairs(waiters) do
             cb(ok_file, dest)
@@ -229,7 +247,7 @@ function M.new(deps)
       end)
       if not ok or spawned == false then
          self.downloading[entry.logo] = nil
-         self.mp_msg.warn('mpv-epg logos: could not start download: ' .. tostring(entry.logo))
+         self.mp_msg.warn('mpv-epg logos: could not start download: ' .. util.redact_url(entry.logo))
          for _, cb in ipairs(waiters) do
             cb(false, dest)
          end
@@ -368,11 +386,11 @@ function M.attach(opts)
       config = config,
       mp_msg = opts.mp_msg,
       cache_dir = cache_dir,
-      load_playlist = function(path)
+      load_playlist = function(path, done)
          if path:sub(1, 4) == 'http' then
-            return net.download_to_data(config, utils, path)
+            return net.fetch_async(mp, config, path, done)
          end
-         return net.load_file_to_data(path)
+         done(net.load_file_to_data(path))
       end,
       make_dir = function(path)
          if opts.home_linux_dir then
