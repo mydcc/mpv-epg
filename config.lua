@@ -64,7 +64,7 @@ return {
     auto_cache_refresh = true,   -- refresh stale cache in background
     cache_refresh_days = 2,      -- cache age before refresh
     all_cache_in_memory = false, -- false = index slices, true = full cache in RAM
-    ignore_noepg_m3u = true,     -- skip playlists without url-tvg
+    ignore_noepg_m3u = true,     -- skip playlists without url-tvg/x-tvg-url
     force_time_shift = 0,        -- extra EPG shift in hours
     ignore_tvg_shift = true,     -- ignore tvg-shift from M3U header
     ignore_time_zone = false,    -- treat programme times as local time
