@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-25
+
+- Restored `LICENSE.md` (MIT) with the notices of earlier authors and SLAXML.
 - Channel browsing inside the guide: `←`/`→` show other channels' programmes without switching, `ENTER` switches, `HOME` returns to the playing channel, `PgUp`/`PgDn` skip five pages. New config keys `key_channel_prev`, `key_channel_next`, `key_channel_play`, `key_guide_home`, `key_jump_prev`, `key_jump_next`.
 - Compact overlay: the title is always written out in full on one line (width measured by libass); channel and time range move underneath when needed. Outline of text and clock is now 2 px at 1080p.
 - Full guide: programme titles are no longer cut off; the guide also opens on a channel without EPG data so other channels stay reachable.
