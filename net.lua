@@ -77,7 +77,7 @@ function M.is_m3u_data(data, ignore_noepg)
    if not data then
       return false
    end
-   if ignore_noepg and not data:find('url%-tvg') then
+   if ignore_noepg and not data:find('url%-tvg') and not data:find('x%-tvg%-url') then
       return false
    end
    if data:find('#EXTINF') and data:find('#EXTM3U') then

@@ -104,7 +104,7 @@ function M.parse_epg_ids(m3u_data, msgs, notify)
    return result
 end
 
--- Parse url-tvg links and tvg-shift time from M3U data
+-- Parse url-tvg/x-tvg-url links and tvg-shift time from M3U data
 function M.parse_epg_url(m3u_data, msgs, notify)
    local result = {
       urls = {},
@@ -116,15 +116,26 @@ function M.parse_epg_url(m3u_data, msgs, notify)
    end
 
    for line in m3u_data:gmatch('[^\n]+') do
-       if line:find('url%-tvg') then
-          local epgline = line:match('url%-tvg="(.-)"')
-          if epgline then
-             for url in epgline:gmatch('[^,%s]+') do
-                 notify(msgs.found_epg_source .. ' ' .. util.redact_url(url))
-                 result.urls[#result.urls + 1] = url
-                 result.has_url = true
+       if line:find('url%-tvg') or line:find('x%-tvg%-url') then
+          local seen = {}
+          for _, url in ipairs(result.urls) do
+             seen[url] = true
+          end
+          local function collect(pattern)
+             local epgline = line:match(pattern)
+             if epgline then
+                for url in epgline:gmatch('[^,%s]+') do
+                   if not seen[url] then
+                      seen[url] = true
+                      notify(msgs.found_epg_source .. ' ' .. util.redact_url(url))
+                      result.urls[#result.urls + 1] = url
+                      result.has_url = true
+                   end
+                end
              end
           end
+          collect('url%-tvg="(.-)"')
+          collect('x%-tvg%-url="(.-)"')
           local tvg_shift = tonumber(line:match('tvg%-shift="(.-)"'))
           if tvg_shift then
              result.time_shift = tvg_shift

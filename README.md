@@ -88,6 +88,12 @@ mpv --hwdec https://example.com/iptv.m3u
 
 `--hwdec` is recommended for hardware video decoding.
 
+**Logs and credentials:** mpv-epg redacts feed addresses in its own messages,
+file names and cache header. mpv itself, however, logs subprocess (`curl`)
+calls including the full address when started verbosely (`-v`). Treat such
+logs as secrets: remove playlist and EPG addresses (they often contain
+usernames and passwords) before publishing them, for example in bug reports.
+
 ## Controls
 
 | Key   | Action |
@@ -127,8 +133,9 @@ http://example.com/tvstream
 ```
 
 If `tvg-id` is missing, `mpv-epg` falls back to matching the channel name
-(`display-name`) or stream URL against the EPG data. `x-tvg-url` is not parsed;
-use `url-tvg`.
+(`display-name`) or stream URL against the EPG data. Some providers name the
+EPG address `x-tvg-url` instead of `url-tvg`; both are read (`url-tvg` first,
+with an address listed in both used only once).
 
 ## EPG cache
 

@@ -67,6 +67,8 @@ local data = '#EXTM3U url-tvg="a"\n#EXTINF:-1 x\nu'
 h.eq(net.is_m3u_data(data, true), true, 'valid m3u with url-tvg accepted')
 h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', true), false, 'url-tvg required when ignore_noepg')
 h.eq(net.is_m3u_data('#EXTM3U\n#EXTINF:-1 x\nu', false), true, 'url-tvg optional when not ignoring')
+h.eq(net.is_m3u_data('#EXTM3U x-tvg-url="http://x/e.xml"\n#EXTINF:-1 x\nu', true), true,
+     'x-tvg-url alone accepted as EPG playlist')
 h.eq(net.is_m3u_data('<playlist/>', false), false, 'non-m3u rejected')
 h.eq(net.is_m3u_data(nil, false), false, 'nil data rejected')
 
@@ -122,5 +124,19 @@ local tabbed = m3u.parse_epg_url(
 h.eq(tabbed.urls[1], 'http://user:SECRET@h.example/e.xml', 'tabbed EPG address trimmed')
 h.ok(notifications[1] ~= nil and not notifications[1]:find('SECRET', 1, true),
      'tabbed EPG address redacted in notice')
+
+-- x-tvg-url as the only EPG attribute (used by some providers)
+local x_only = m3u.parse_epg_url('#EXTM3U x-tvg-url="http://x.example/epg.xml" tvg-shift="-1"', msgs, notify)
+h.eq(x_only.has_url, true, 'x-tvg-url alone is found')
+h.eq(x_only.urls[1], 'http://x.example/epg.xml', 'x-tvg-url address parsed')
+h.eq(x_only.time_shift, -1, 'tvg-shift on an x-tvg-url line parsed')
+
+-- Both attributes: url-tvg wins first, a repeated address is kept once
+local both = m3u.parse_epg_url(
+   '#EXTM3U url-tvg="http://x.example/e.xml" x-tvg-url="http://x.example/e.xml, http://x.example/other.xml"',
+   msgs, notify)
+h.eq(#both.urls, 2, 'duplicate address from both attributes kept once')
+h.eq(both.urls[1], 'http://x.example/e.xml', 'url-tvg address first')
+h.eq(both.urls[2], 'http://x.example/other.xml', 'extra x-tvg-url address appended')
 
 h.report('test_m3u', t0)
