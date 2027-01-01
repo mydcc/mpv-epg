@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 -- Built-in defaults, UI messages and config loader for mpv-epg.
--- User-facing configuration lives in the single file config.lua.
+-- User configuration: script-opts/mpv-epg.conf (survives updates) on top of
+-- the shipped config.lua defaults reference inside the script directory.
 -------------------------------------------------------------------------------
 local theme = require 'theme'
 
@@ -237,6 +238,25 @@ function M.load(mp_msg)
         end
     else
         mp_msg.warn('mpv-epg: Ignore config.lua -> ', user_config or '')
+    end
+
+    -- Layer script-opts on top: ~~/script-opts/mpv-epg.conf and
+    -- --script-opts=mpv-epg-<key>=<value>. That file lives outside the
+    -- script directory, so it survives `git pull` updates.
+    local ok_options, options_mod = pcall(require, 'mp.options')
+    if ok_options and type(options_mod) == 'table'
+        and type(options_mod.read_options) == 'function' then
+        local snapshot = {}
+        for name, value in pairs(config) do
+            snapshot[name] = value
+        end
+        options_mod.read_options(snapshot, 'mpv-epg')
+        for name, value in pairs(snapshot) do
+            if M.defaults[name] ~= nil and config[name] ~= value then
+                config[name] = value
+                overrides[name] = value
+            end
+        end
     end
 
     config.cache_file_head = 'mpv-epg-CACHE2'
