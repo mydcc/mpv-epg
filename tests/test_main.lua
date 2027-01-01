@@ -266,9 +266,10 @@ h.eq(keybindings['k'], nil, 'old key k removed')
 -- Empty hotkey strings (script-opts disable syntax) must not bind
 local keys_mod = require 'keys'
 local bound = {}
+local section_calls = {}
 local mp_mini = {
    add_key_binding = function(key, cb) bound[key] = cb end,
-   commandv = function() end,
+   commandv = function(...) section_calls[#section_calls + 1] = {...} end,
    register_script_message = function() end,
 }
 local noop = function() end
@@ -285,6 +286,27 @@ keys_empty.bind({close = noop, toggle_guide = noop, show_now = noop,
                  scroll = noop, browse = noop, play = noop, home = noop})
 h.eq(bound[''], nil, 'empty hotkey string binds nothing')
 h.eq(bound['TAB'] ~= nil, true, 'non-empty hotkey still binds')
+
+local function section_text()
+   for _, call in ipairs(section_calls) do
+      if call[1] == 'define-section' then return call[3] end
+   end
+   return nil
+end
+h.eq(section_text(), nil, 'all page keys empty: no guide section defined')
+local keys_mixed = keys_mod.new(mp_mini, {
+   key_close_program = 'esc', key_guide_toggle = 'TAB',
+   key_show_now = 'c',
+   key_page_prev = '', key_page_next = 'DOWN', key_wheel_prev = '',
+   key_wheel_next = '', key_channel_prev = '', key_channel_next = '',
+   key_channel_play = '', key_guide_home = '', key_jump_prev = '',
+   key_jump_next = '',
+})
+local mixed = section_text()
+h.ok(mixed ~= nil and mixed:find('DOWN script-message', 1, true),
+     'mixed case: only set page key in section')
+h.eq(mixed and mixed:find('UP script-message', 1, true), nil,
+     'mixed case: empty page key omitted from section')
 
 h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 3, 'three file-loaded handlers')
 h.ok(hooks['on_load'] ~= nil, 'logo on_load hook registered')

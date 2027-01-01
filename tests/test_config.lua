@@ -103,21 +103,22 @@ h.eq(msgs_de.hint_scroll, 'blättern', 'German scroll hint')
 -- "no"/"false" to false, numbers coerce numeric strings, strings stay raw
 -- (including ""), unknown keys are ignored, the table is mutated in place.
 local read_identifiers = {}
+local stub_conf = {
+   compact_position = 'top_right',
+   font_size = '31',
+   auto_show_program = 'no',
+   key_update_epg = '',
+   theme = 'fallback',
+   title_color = '123456',
+   cache_file_head = 'HACK',
+   unknown_thing = '1',
+}
 package.loaded['mp.options'] = nil
 package.preload['mp.options'] = function()
    return {
       read_options = function(opts, identifier)
          read_identifiers[#read_identifiers + 1] = identifier
-         local conf = {
-            compact_position = 'top_right',
-            font_size = '31',
-            auto_show_program = 'no',
-            key_update_epg = '',
-            theme = 'fallback',
-            title_color = '123456',
-            cache_file_head = 'HACK',
-            unknown_thing = '1',
-         }
+         local conf = stub_conf
          for name, raw in pairs(conf) do
             local def = opts[name]
             if def ~= nil then
@@ -134,6 +135,11 @@ package.preload['mp.options'] = function()
    }
 end
 
+package.loaded['config'] = {
+   compact_position = 'bottom_right', font_size = 20,
+   key_update_epg = 'F9', auto_show_program = true,
+   theme = 'auto', title_color = 'ABCDEF',
+}
 local so_cfg = settings.load(mp_msg)
 h.eq(read_identifiers[1], 'mpv-epg', 'script-opts read with identifier mpv-epg')
 h.eq(so_cfg.compact_position, 'top_right', 'script-opts overrides config.lua')
@@ -144,12 +150,34 @@ h.eq(so_cfg.unknown_thing, nil, 'unknown script-opts keys ignored')
 h.eq(so_cfg.cache_file_head, 'mpv-epg-CACHE2', 'cache header not overridable')
 h.eq(so_cfg._theme_overrides.title_color, '123456', 'script-opts color recorded for theme')
 h.eq(so_cfg._theme_overrides.theme, 'fallback', 'script-opts theme recorded')
+h.eq(so_cfg.title_color, '123456', 'script-opts color applied through theme')
 
--- Without mp.options (plain LuaJIT harness) the loader still works
+-- Type poisoning: config.lua values with the wrong Lua type (the
+-- documented boolean hotkey disable) must not change how script-opts
+-- values are parsed; the template handed to read_options is normalized
+-- to each default's type before mpv sees it.
+package.loaded['config'] = {
+   key_show_now = false, font_size = '22', auto_show_program = false,
+}
+stub_conf = { key_show_now = 'c', font_size = '26', auto_show_program = 'yes' }
+local poison_cfg = settings.load(mp_msg)
+h.eq(poison_cfg.key_show_now, 'c', 'script-opts re-enables hotkey disabled in config.lua')
+h.eq(poison_cfg.font_size, 26, 'script-opts number wins over string config value')
+h.eq(poison_cfg.auto_show_program, true, 'script-opts yes coerced to true')
+
+-- Untouched keys keep their config.lua value (incl. boolean disable)
+stub_conf = {}
+local untouched_cfg = settings.load(mp_msg)
+h.eq(untouched_cfg.key_show_now, false, 'config.lua hotkey disable survives empty script-opts')
+
+-- Without mp.options (plain LuaJIT harness) the loader still works and
+-- the config.lua layer still applies
+package.loaded['config'] = { language = 'de', compact_position = 'bottom_right' }
 package.preload['mp.options'] = nil
 package.loaded['mp.options'] = nil
-local plain_cfg = settings.load(mp_msg)
-h.eq(plain_cfg.compact_position, 'top_left', 'without mp.options defaults apply')
+local plain_cfg, plain_msgs = settings.load(mp_msg)
+h.eq(plain_cfg.compact_position, 'bottom_right', 'config.lua layer applies without mp.options')
+h.eq(plain_msgs.tomorrow, 'Morgen', 'german messages without mp.options')
 
 package.loaded['config'] = real_config
 h.report('test_config', t0)
