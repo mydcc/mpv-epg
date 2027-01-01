@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- User configuration now lives in `script-opts/mpv-epg.conf` (plain `key=value`, survives `git pull` updates of the script directory; runtime overrides via `--script-opts=mpv-epg-<key>=<value>`). `config.lua` stays as the shipped, fully commented defaults reference; hotkeys can be disabled with an empty value.
 - Internal: `main.lua` and `guide.lua` are split into one module per task; behaviour unchanged.
 - Fixed playlist and cache parsing: commas in quoted attributes no longer corrupt the channel name; channel ids with spaces and titles with quotes survive the cache. Caches in the former format (former file name and line format) are converted once on first use — the rewritten header no longer contains the raw address — and stay usable offline; a former-name file without a recognizable cache header is left untouched.
 - Added `x-tvg-url` support alongside `url-tvg` for providers that use the alternative attribute name; an address listed in both is used once.

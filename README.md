@@ -115,7 +115,7 @@ section that is enabled only while the full guide is visible. With the guide
 closed, arrow keys keep mpv's seek behavior and the mouse wheel keeps volume
 control. No
 legacy `h`/`y`/`n`/`k` bindings are registered; all keys are configurable in
-`config.lua`.
+`config.lua` or `mpv-epg.conf`.
 
 The `TAB` binding follows the actual overlay state: if the full guide is visible
 it closes it, otherwise it opens it persistently. Closing via `esc` or a channel
@@ -177,15 +177,37 @@ EPG overlay appears when the background update completes.
 
 ## Configuration
 
-There is a single user configuration file: `config.lua` in the script directory.
-It is a plain Lua 5.1 table with grouped sections (hotkeys, overlay behavior,
-compact overlay, accent theme, channel logos, EPG cache/time, external tools,
-typography, and commented color overrides). Omitted keys fall back to the
-built-in defaults in `settings.lua`. Changes apply after restarting mpv.
+Put your personal settings in `mpv-epg.conf`:
 
-Set a hotkey to `false` in `config.lua` to disable its binding. The display
-language follows the system locale by default (`language = 'auto'`); set it to
-`'de'` or `'en'` explicitly to override that.
+- Linux: `~/.config/mpv/script-opts/mpv-epg.conf`
+- Windows (portable mpv): `portable-config\script-opts\mpv-epg.conf`
+
+It is a plain `key=value` file, one option per line, `#` starts a comment:
+
+```conf
+# mpv-epg.conf — lives outside the script directory, survives `git pull`
+font_size=19
+compact_position=top_right
+auto_close_duration=8
+# disable a hotkey by leaving the value empty:
+key_update_epg=
+```
+
+Values can also be passed per run: `mpv --script-opts=mpv-epg-font_size=25 ...`.
+Precedence (lowest to highest): built-in defaults in `settings.lua` →
+`config.lua` → `mpv-epg.conf` / `--script-opts`. Numbers and booleans are
+converted automatically (`font_size=25`, `auto_show_program=no`).
+
+`config.lua` in the script directory stays as the shipped, fully commented
+defaults reference (a plain Lua 5.1 table with grouped sections). Every key
+documented in this README works in both files; edits in `config.lua` still
+apply, but `git pull` can overwrite or conflict with them — move personal
+changes to `mpv-epg.conf` before updating. Disable a hotkey with an empty
+value in `mpv-epg.conf` or `false` in `config.lua`. Changes apply after
+restarting mpv.
+
+The display language follows the system locale by default (`language = 'auto'`);
+set it to `'de'` or `'en'` explicitly to override that.
 
 ### Compact overlay
 
@@ -325,8 +347,9 @@ zip_path = 'C:\\Program Files\\gzip\\bin\\gzip.exe',
 zip_software = 1, -- 1 = gzip, 2 = 7-Zip
 ```
 
-On Windows configure accents with `theme_accent` or the `MPV_EPG_ACCENT`
-environment variable.
+User settings go in `portable-config\script-opts\mpv-epg.conf`. On Windows
+configure accents with `theme_accent` or the `MPV_EPG_ACCENT` environment
+variable.
 
 ## Development and tests
 
