@@ -195,7 +195,7 @@ key_update_epg=
 
 Values can also be passed per run: `mpv --script-opts=mpv-epg-font_size=25 ...`.
 Precedence (lowest to highest): built-in defaults in `settings.lua` →
-`config.lua` → `mpv-epg.conf` / `--script-opts`. Numbers and booleans are
+`config.lua` → `mpv-epg.conf` → `--script-opts`. Numbers and booleans are
 converted automatically (`font_size=25`, `auto_show_program=no`).
 
 `config.lua` in the script directory stays as the shipped, fully commented
