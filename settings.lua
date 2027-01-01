@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 -- Built-in defaults, UI messages and config loader for mpv-epg.
--- User-facing configuration lives in the single file config.lua.
+-- User configuration: script-opts/mpv-epg.conf (survives updates) on top of
+-- the shipped config.lua defaults reference inside the script directory.
 -------------------------------------------------------------------------------
 local theme = require 'theme'
 
@@ -225,7 +226,7 @@ function M.load(mp_msg)
         config[name] = value
     end
 
-    -- Merge user configuration from the single config.lua table.
+    -- Merge user configuration from config.lua (the shipped defaults reference).
     local overrides = {}
     local success, user_config = pcall(require, 'config')
     if success and type(user_config) == 'table' then
@@ -237,6 +238,51 @@ function M.load(mp_msg)
         end
     else
         mp_msg.warn('mpv-epg: Ignore config.lua -> ', user_config or '')
+    end
+
+    -- Layer script-opts on top: ~~/script-opts/mpv-epg.conf and
+    -- --script-opts=mpv-epg-<key>=<value>. That file lives outside the
+    -- script directory, so it survives `git pull` updates.
+    local ok_options, options_mod = pcall(require, 'mp.options')
+    if ok_options and type(options_mod) == 'table'
+        and type(options_mod.read_options) == 'function' then
+        -- mp.options infers each option's type from the table it receives,
+        -- so seed it with values normalized to the defaults' types. Without
+        -- this, a boolean `false` hotkey from config.lua would make mpv
+        -- parse `key_show_now=c` as a boolean and keep the key disabled.
+        -- A script-opt equal to the current value is indistinguishable from
+        -- unset (read_options does not report which keys were set).
+        local snapshot, before = {}, {}
+        for name, default in pairs(M.defaults) do
+            local value = config[name]
+            if type(default) == 'boolean' then
+                value = (value == true or value == 'true'
+                         or value == 'yes' or value == 1)
+            elseif type(default) == 'number' then
+                value = tonumber(value) or default
+            elseif type(value) ~= 'string' then
+                if value == false then
+                    value = ''
+                elseif value == nil then
+                    value = default
+                else
+                    value = tostring(value)
+                end
+            end
+            snapshot[name] = value
+            before[name] = value
+        end
+        local ok_read = pcall(options_mod.read_options, snapshot, 'mpv-epg')
+        if ok_read then
+            for name in pairs(M.defaults) do
+                if snapshot[name] ~= before[name] then
+                    config[name] = snapshot[name]
+                    overrides[name] = snapshot[name]
+                end
+            end
+        else
+            mp_msg.warn('mpv-epg: Ignore script-opts (read_options failed)')
+        end
     end
 
     config.cache_file_head = 'mpv-epg-CACHE2'

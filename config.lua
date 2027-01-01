@@ -1,8 +1,9 @@
 --[[
-mpv-epg configuration (single file)
+mpv-epg configuration (shipped defaults reference)
 
 Loaded by settings.lua via require('config'); must return a Lua 5.1 table.
-Omitted keys fall back to the built-in defaults in settings.lua.
+Omitted keys fall back to the built-in defaults in settings.lua. Personal
+settings belong in script-opts/mpv-epg.conf, which overrides this file.
 ]]
 
 return {

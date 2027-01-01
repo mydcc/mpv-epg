@@ -50,7 +50,7 @@ function M.new(mp, config)
 
    function self.bind(actions)
       local function bind(key, fn)
-         if key then
+         if key and key ~= '' then
             mp.add_key_binding(key, fn)
          end
       end
