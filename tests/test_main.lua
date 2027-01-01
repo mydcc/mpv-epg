@@ -262,6 +262,30 @@ h.eq(keybindings['h'], nil, 'old key h removed')
 h.eq(keybindings['y'], nil, 'old key y removed')
 h.eq(keybindings['n'], nil, 'old key n removed')
 h.eq(keybindings['k'], nil, 'old key k removed')
+
+-- Empty hotkey strings (script-opts disable syntax) must not bind
+local keys_mod = require 'keys'
+local bound = {}
+local mp_mini = {
+   add_key_binding = function(key, cb) bound[key] = cb end,
+   commandv = function() end,
+   register_script_message = function() end,
+}
+local noop = function() end
+local keys_empty = keys_mod.new(mp_mini, {
+   key_close_program = '', key_guide_toggle = 'TAB',
+   key_show_now = false,
+   key_page_prev = '', key_page_next = '', key_wheel_prev = '',
+   key_wheel_next = '', key_channel_prev = '', key_channel_next = '',
+   key_channel_play = '', key_guide_home = '', key_jump_prev = '',
+   key_jump_next = '',
+})
+keys_empty.bind({close = noop, toggle_guide = noop, show_now = noop,
+                 preload = noop, update = noop, help = noop,
+                 scroll = noop, browse = noop, play = noop, home = noop})
+h.eq(bound[''], nil, 'empty hotkey string binds nothing')
+h.eq(bound['TAB'] ~= nil, true, 'non-empty hotkey still binds')
+
 h.ok(handlers['file-loaded'] and #handlers['file-loaded'] == 3, 'three file-loaded handlers')
 h.ok(hooks['on_load'] ~= nil, 'logo on_load hook registered')
 h.ok(observers['playlist-pos'] ~= nil, 'logo playlist-pos observer registered')
